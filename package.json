@@ -1,0 +1,17 @@
+{
+  "name": "couple-ledger",
+  "version": "1.0.0",
+  "private": true,
+  "description": "情侣双人协同记账全栈项目（NestJS + MySQL + React Native Expo）",
+  "scripts": {
+    "install:all": "pnpm --dir server install && pnpm --dir mobile install",
+    "dev:server": "pnpm --dir server run start:dev",
+    "dev:mobile": "pnpm --dir mobile run start",
+    "build:server": "pnpm --dir server run build",
+    "test:server": "pnpm --dir server run test",
+    "test:mobile": "pnpm --dir mobile run test",
+    "typecheck:server": "pnpm --dir server run typecheck",
+    "typecheck:mobile": "pnpm --dir mobile run typecheck",
+    "build:apk:local": "powershell -ExecutionPolicy Bypass -File ./mobile/scripts/build-android-apk.ps1"
+  }
+}

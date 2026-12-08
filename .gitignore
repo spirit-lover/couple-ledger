@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+server/dist/
+mobile/dist/
+mobile/.expo/
+mobile/web-build/
+mobile/android/app/build/
+mobile/ios/build/
+*.apk
+*.ipa
+*.aab
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+
+# Uploaded runtime files
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Logs & IDE
+*.log
+.DS_Store
+Thumbs.db

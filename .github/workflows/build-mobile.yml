@@ -1,0 +1,154 @@
+name: Build Mobile APK & Unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: '选择构建目标平台 (all / ios / android)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - ios
+          - android
+      api_base_url:
+        description: '移动端连接的后端 API 地址 (例如 https://api.example.com/api)'
+        required: false
+        default: 'http://127.0.0.1:3100/api'
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-ios-unsigned-ipa:
+    name: Build Unsigned iOS (.ipa)
+    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'ios' }}
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install mobile dependencies (hoisted for RN/Expo)
+        run: pnpm install --config.node-linker=hoisted
+
+      - name: Inject production API base URL
+        if: ${{ inputs.api_base_url != '' }}
+        run: echo "EXPO_PUBLIC_API_BASE_URL=${{ inputs.api_base_url }}" >> .env
+
+      - name: Expo Prebuild iOS native project
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: mobile/ios
+        run: pod install --repo-update
+
+      - name: Build Unsigned Release .app via xcodebuild
+        working-directory: mobile/ios
+        run: |
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building workspace: $WORKSPACE, scheme: $SCHEME"
+          xcodebuild build \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Package Unsigned .ipa
+        working-directory: mobile/ios
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: Compiled .app bundle not found!"
+            exit 1
+          fi
+          mkdir -p ipa_out/Payload
+          cp -R "$APP_PATH" ipa_out/Payload/
+          cd ipa_out
+          zip -qry CoupleLedger-unsigned.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoupleLedger-ios-unsigned-ipa
+          path: mobile/ios/ipa_out/CoupleLedger-unsigned.ipa
+          retention-days: 30
+
+  build-android-apk:
+    name: Build Android Release (.apk)
+    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install mobile dependencies (hoisted for RN/Expo)
+        run: pnpm install --config.node-linker=hoisted
+
+      - name: Inject production API base URL
+        if: ${{ inputs.api_base_url != '' }}
+        run: echo "EXPO_PUBLIC_API_BASE_URL=${{ inputs.api_base_url }}" >> .env
+
+      - name: Expo Prebuild Android native project
+        run: npx expo prebuild --platform android --clean
+
+      - name: Assemble Release APK via Gradle
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Copy & Rename Release APK
+        working-directory: mobile
+        run: |
+          APK_FILE=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$APK_FILE" ./CoupleLedger-release.apk
+
+      - name: Upload Android Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoupleLedger-android-release-apk
+          path: mobile/CoupleLedger-release.apk
+          retention-days: 30
