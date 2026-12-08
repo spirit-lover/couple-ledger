@@ -39,12 +39,11 @@ export const TransactionDetailScreen: React.FC = () => {
   const [detail, setDetail] = useState<TransactionItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [commentText, setCommentText] = useState('');
-  const [sendingComment, setSendingComment] = useState(false);
+  const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
 
   const [refundModalVisible, setRefundModalVisible] = useState(false);
   const [refundAmountStr, setRefundAmountStr] = useState('');
   const [refundNote, setRefundNote] = useState('');
-  const [refundSubmitting, setRefundSubmitting] = useState(false);
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -77,7 +76,7 @@ export const TransactionDetailScreen: React.FC = () => {
   };
 
   /**
-   * 发送评论留言，成功后清空输入框，失败保留草稿
+   * 发送评论留言，成功后清空输入框，失败保留草稿（并发防重由公共请求层拦截）
    */
   const handleSendComment = async () => {
     if (!detail) return;
@@ -85,7 +84,6 @@ export const TransactionDetailScreen: React.FC = () => {
       showToast('请输入留言内容', 'error');
       return;
     }
-    setSendingComment(true);
     try {
       const updated = await transactionsApi.addComment(detail.id, commentText);
       setDetail(updated);
@@ -93,8 +91,6 @@ export const TransactionDetailScreen: React.FC = () => {
       bumpDataVersion();
     } catch {
       // 保留未发出的评论草稿
-    } finally {
-      setSendingComment(false);
     }
   };
 
@@ -155,7 +151,6 @@ export const TransactionDetailScreen: React.FC = () => {
       return;
     }
 
-    setRefundSubmitting(true);
     try {
       await transactionsApi.create({
         type: 'REFUND',
@@ -172,8 +167,6 @@ export const TransactionDetailScreen: React.FC = () => {
       loadDetail();
     } catch {
       // 保留退款表单输入草稿
-    } finally {
-      setRefundSubmitting(false);
     }
   };
 
@@ -272,8 +265,10 @@ export const TransactionDetailScreen: React.FC = () => {
               <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>
                 {detail.ownership === 'SHARED'
                   ? detail.needAa
-                    ? '情侣共同消费 (AA分摊)'
-                    : '情侣共同消费'
+                    ? detail.payerShareAmount !== null
+                      ? `共同消费 (付款人承担 ${formatMoney(detail.payerShareAmount)})`
+                      : '情侣共同消费 (AA对半均摊)'
+                    : '情侣共同消费 (不计AA)'
                   : '个人独立账单'}
               </Text>
             </View>
@@ -300,17 +295,24 @@ export const TransactionDetailScreen: React.FC = () => {
             ) : null}
           </View>
 
-          {/* 凭证小票图片展示 */}
+          {/* 凭证小票图片展示（点击可查看全屏高清大图） */}
           {detail.images && detail.images.length > 0 ? (
             <View style={styles.imagesBox}>
-              {detail.images.map((img, i) => (
-                <Image
-                  key={`${img}_${i}`}
-                  source={{ uri: resolveUploadUrl(img) }}
-                  style={styles.receiptImage}
-                  resizeMode="cover"
-                />
-              ))}
+              {detail.images.map((img, i) => {
+                const fullUri = resolveUploadUrl(img);
+                return (
+                  <Pressable
+                    key={`${img}_${i}`}
+                    onPress={() => setPreviewImageUri(fullUri)}
+                  >
+                    <Image
+                      source={{ uri: fullUri }}
+                      style={styles.receiptImage}
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                );
+              })}
             </View>
           ) : null}
 
@@ -502,7 +504,6 @@ export const TransactionDetailScreen: React.FC = () => {
             />
             <Pressable
               onPress={handleSendComment}
-              disabled={sendingComment}
               style={[styles.sendBtn, { backgroundColor: colors.primary }]}
             >
               <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 13 }}>
@@ -571,7 +572,6 @@ export const TransactionDetailScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 onPress={handleSubmitRefund}
-                disabled={refundSubmitting}
                 style={[
                   styles.modalAction,
                   { backgroundColor: colors.income },
@@ -584,6 +584,28 @@ export const TransactionDetailScreen: React.FC = () => {
             </View>
           </View>
         </View>
+      </Modal>
+
+      {/* 小票凭证大图全屏预览弹窗 */}
+      <Modal
+        visible={Boolean(previewImageUri)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewImageUri(null)}
+      >
+        <Pressable
+          onPress={() => setPreviewImageUri(null)}
+          style={styles.previewBackdrop}
+        >
+          {previewImageUri ? (
+            <Image
+              source={{ uri: previewImageUri }}
+              style={styles.previewFullImage}
+              resizeMode="contain"
+            />
+          ) : null}
+          <Text style={styles.previewCloseHint}>点击任意处关闭小票大图</Text>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );
@@ -724,5 +746,21 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  previewFullImage: {
+    width: '100%',
+    height: '78%',
+  },
+  previewCloseHint: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 13,
+    marginTop: 14,
   },
 });

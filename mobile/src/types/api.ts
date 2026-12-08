@@ -89,6 +89,27 @@ export interface CommentItem {
   createdAt: string;
 }
 
+export interface InteractionFeedItem {
+  id: string;
+  kind: 'REACTION' | 'COMMENT';
+  transactionId: string;
+  actorId: string;
+  actorNickname: string;
+  emoji: string | null;
+  content: string | null;
+  billCategoryName: string;
+  billCategoryIcon: string;
+  billAmount: number;
+  billNote: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface UnreadInteractionsResponse {
+  unreadCount: number;
+  items: InteractionFeedItem[];
+}
+
 export interface TransactionItem {
   id: string;
   userId: string;

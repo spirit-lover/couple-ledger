@@ -16,6 +16,7 @@ import {
   TransactionOwnership,
   TransactionType,
   TransactionsListResponse,
+  UnreadInteractionsResponse,
   UserProfile,
   ViewScope,
 } from '../types/api';
@@ -89,8 +90,30 @@ export const categoriesApi = {
     icon?: string;
     color?: string;
   }) => httpClient.post<any, CategoryItem>('/categories', data),
+  update: (
+    id: string,
+    data: Partial<{
+      name: string;
+      icon: string;
+      color: string;
+      sortOrder: number;
+    }>,
+  ) => httpClient.patch<any, CategoryItem>(`/categories/${id}`, data),
   archive: (id: string) =>
     httpClient.delete<any, { archived: boolean }>(`/categories/${id}`),
+};
+
+/**
+ * 情侣账单未读互动消息与一键已读接口集合
+ */
+export const interactionsApi = {
+  getUnread: () =>
+    httpClient.get<any, UnreadInteractionsResponse>('/interactions/unread'),
+  markRead: (transactionId?: string) =>
+    httpClient.post<any, UnreadInteractionsResponse>(
+      '/interactions/mark-read',
+      transactionId ? { transactionId } : {},
+    ),
 };
 
 /**

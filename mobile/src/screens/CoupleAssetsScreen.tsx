@@ -1,3 +1,4 @@
+import { useNavigation } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -18,6 +19,7 @@ import {
   accountsApi,
   authApi,
   couplesApi,
+  interactionsApi,
   savingsApi,
   settlementsApi,
 } from '../api/services';
@@ -31,6 +33,7 @@ import {
   CoupleInfoResponse,
   SavingsGoalItem,
   SettlementSummaryResponse,
+  UnreadInteractionsResponse,
 } from '../types/api';
 import { formatMoney } from '../utils/calculator';
 
@@ -51,6 +54,7 @@ const ACCOUNT_TYPE_OPTIONS: Array<{
  */
 export const CoupleAssetsScreen: React.FC = () => {
   const colors = useAppTheme();
+  const navigation = useNavigation<any>();
   const dataVersion = useAuthStore((s) => s.dataVersion);
   const bumpDataVersion = useAuthStore((s) => s.bumpDataVersion);
   const setUser = useAuthStore((s) => s.setUser);
@@ -65,18 +69,25 @@ export const CoupleAssetsScreen: React.FC = () => {
   const [savingsGoals, setSavingsGoals] = useState<SavingsGoalItem[]>([]);
   const [accountsData, setAccountsData] =
     useState<AccountsSummaryResponse | null>(null);
+  const [interactionFeed, setInteractionFeed] =
+    useState<UnreadInteractionsResponse>({ unreadCount: 0, items: [] });
 
-  // 情侣绑定输入状态
+  // 情侣绑定输入与纪念日编辑状态
   const [partnerCodeInput, setPartnerCodeInput] = useState('');
   const [anniversaryInput, setAnniversaryInput] = useState(
     new Date().toISOString().slice(0, 10),
   );
   const [qrModalVisible, setQrModalVisible] = useState(false);
+  const [editSpaceModalOpen, setEditSpaceModalOpen] = useState(false);
+  const [spaceNameDraft, setSpaceNameDraft] = useState('');
+  const [spaceDateDraft, setSpaceDateDraft] = useState('');
 
   // 新建存钱罐与存取弹窗状态
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [goalName, setGoalName] = useState('');
   const [goalTarget, setGoalTarget] = useState('');
+  const [goalDeadline, setGoalDeadline] = useState('');
+  const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
 
   const [depositGoal, setDepositGoal] = useState<SavingsGoalItem | null>(null);
   const [depositType, setDepositType] = useState<'DEPOSIT' | 'WITHDRAW'>(
@@ -97,16 +108,18 @@ export const CoupleAssetsScreen: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [cp, st, sv, ac] = await Promise.all([
+      const [cp, st, sv, ac, feed] = await Promise.all([
         couplesApi.getInfo(),
         settlementsApi.summary(),
         savingsApi.list(),
         accountsApi.list(),
+        interactionsApi.getUnread(),
       ]);
       setCoupleInfo(cp);
       setSettlement(st);
       setSavingsGoals(sv);
       setAccountsData(ac);
+      setInteractionFeed(feed);
     } catch {
       // 拦截器已提示
     } finally {
@@ -239,12 +252,31 @@ export const CoupleAssetsScreen: React.FC = () => {
       const next = await savingsApi.create({
         name: goalName,
         targetAmount: target,
+        deadline: goalDeadline.trim() || undefined,
       });
       setSavingsGoals(next);
       setGoalName('');
       setGoalTarget('');
+      setGoalDeadline('');
       setGoalModalOpen(false);
       showToast('共同存钱罐创建成功', 'success');
+    } catch {
+      // 保留草稿
+    }
+  };
+
+  /**
+   * 保存修改情侣空间名称与纪念日
+   */
+  const handleSaveSpaceInfo = async () => {
+    try {
+      const updated = await couplesApi.updateInfo({
+        spaceName: spaceNameDraft.trim() || undefined,
+        anniversaryDate: spaceDateDraft.trim() || undefined,
+      });
+      setCoupleInfo(updated);
+      setEditSpaceModalOpen(false);
+      showToast('情侣空间纪念日已更新', 'success');
     } catch {
       // 保留草稿
     }
@@ -378,9 +410,17 @@ export const CoupleAssetsScreen: React.FC = () => {
               </View>
 
               <View style={styles.boundFooter}>
-                <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                  纪念日：{coupleInfo.space.anniversaryDate || '未设置'}
-                </Text>
+                <Pressable
+                  onPress={() => {
+                    setSpaceNameDraft(coupleInfo.space?.spaceName || '');
+                    setSpaceDateDraft(coupleInfo.space?.anniversaryDate || '');
+                    setEditSpaceModalOpen(true);
+                  }}
+                >
+                  <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '600' }}>
+                    纪念日：{coupleInfo.space.anniversaryDate || '点击设置'} ✏️
+                  </Text>
+                </Pressable>
                 <Pressable onPress={handleUnbind}>
                   <Text style={{ fontSize: 12, color: colors.expense, fontWeight: '600' }}>
                     解除绑定
@@ -487,6 +527,109 @@ export const CoupleAssetsScreen: React.FC = () => {
             </>
           )}
         </View>
+
+        {/* 1.5 情侣账单点赞与评论互动消息动态卡片 */}
+        {coupleInfo?.isBound ? (
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.headerBetween}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={[styles.cardTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+                  💌 情侣账单互动动态
+                </Text>
+                {interactionFeed.unreadCount > 0 ? (
+                  <View
+                    style={{
+                      backgroundColor: colors.expense,
+                      borderRadius: 10,
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                    }}
+                  >
+                    <Text style={{ color: '#FFF', fontSize: 10, fontWeight: '800' }}>
+                      {interactionFeed.unreadCount} 条未读
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {interactionFeed.unreadCount > 0 ? (
+                <Pressable
+                  onPress={async () => {
+                    try {
+                      const next = await interactionsApi.markRead();
+                      setInteractionFeed(next);
+                      showToast('已全部标记为已读', 'success');
+                    } catch {
+                      // 拦截器已提示
+                    }
+                  }}
+                >
+                  <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>
+                    全部已读
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {interactionFeed.items.length === 0 ? (
+              <Text style={{ fontSize: 12, color: colors.textMuted, paddingVertical: 6 }}>
+                伴侣给你的账单发送表情或留言后，会在这里第一时间提醒你哦～
+              </Text>
+            ) : (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                {interactionFeed.items.slice(0, 6).map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() =>
+                      navigation.navigate('TransactionDetail', {
+                        transactionId: item.transactionId,
+                      })
+                    }
+                    style={[
+                      styles.goalItem,
+                      {
+                        backgroundColor: item.isRead
+                          ? colors.surfaceMuted
+                          : colors.primarySoft,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: colors.textPrimary,
+                          flex: 1,
+                        }}
+                        numberOfLines={1}
+                      >
+                        {!item.isRead ? '🔴 ' : ''}
+                        {item.actorNickname}{' '}
+                        {item.kind === 'REACTION'
+                          ? `回应了表情 ${item.emoji}`
+                          : `留言: “${item.content}”`}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: colors.primary, fontWeight: '700' }}>
+                        查看 ›
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 3 }}>
+                      账单：{item.billCategoryIcon} {item.billCategoryName}{' '}
+                      {formatMoney(item.billAmount)}
+                      {item.billNote ? ` · ${item.billNote}` : ''}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : null}
 
         {/* 2. AA 垫付与一键平账中心 */}
         {settlement?.isBound ? (
@@ -623,6 +766,7 @@ export const CoupleAssetsScreen: React.FC = () => {
                   >
                     已存 {formatMoney(goal.currentAmount)} / 目标{' '}
                     {formatMoney(goal.targetAmount)}
+                    {goal.deadline ? ` · 截止 ${goal.deadline}` : ''}
                   </Text>
 
                   <View
@@ -694,7 +838,83 @@ export const CoupleAssetsScreen: React.FC = () => {
                         取出
                       </Text>
                     </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        setExpandedGoalId((prev) =>
+                          prev === goal.id ? null : goal.id,
+                        )
+                      }
+                      style={[
+                        styles.goalMiniBtn,
+                        { backgroundColor: colors.surface },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: colors.textSecondary,
+                          fontSize: 11,
+                          fontWeight: '600',
+                        }}
+                      >
+                        {expandedGoalId === goal.id ? '收起明细' : '存取明细'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        Alert.alert('删除存钱罐', `确定删除「${goal.name}」吗？`, [
+                          { text: '取消', style: 'cancel' },
+                          {
+                            text: '删除',
+                            style: 'destructive',
+                            onPress: async () => {
+                              try {
+                                const next = await savingsApi.remove(goal.id);
+                                setSavingsGoals(next);
+                              } catch {
+                                // 拦截器已提示
+                              }
+                            },
+                          },
+                        ])
+                      }
+                      style={[
+                        styles.goalMiniBtn,
+                        { backgroundColor: colors.surface },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: colors.expense,
+                          fontSize: 11,
+                          fontWeight: '600',
+                        }}
+                      >
+                        删除
+                      </Text>
+                    </Pressable>
                   </View>
+
+                  {expandedGoalId === goal.id ? (
+                    <View style={{ marginTop: 8, gap: 4 }}>
+                      {goal.recentRecords.length === 0 ? (
+                        <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                          暂无存取记录
+                        </Text>
+                      ) : (
+                        goal.recentRecords.map((rec) => (
+                          <Text
+                            key={rec.id}
+                            style={{ fontSize: 11, color: colors.textSecondary }}
+                          >
+                            • {rec.nickname}{' '}
+                            {rec.type === 'DEPOSIT' ? '存入' : '取出'}{' '}
+                            {formatMoney(rec.amount)}
+                            {rec.note ? ` (${rec.note})` : ''}
+                          </Text>
+                        ))
+                      )}
+                    </View>
+                  ) : null}
                 </View>
               ))}
             </View>
@@ -941,6 +1161,20 @@ export const CoupleAssetsScreen: React.FC = () => {
                 {
                   backgroundColor: colors.surfaceMuted,
                   color: colors.textPrimary,
+                  marginBottom: 10,
+                },
+              ]}
+            />
+            <TextInput
+              value={goalDeadline}
+              onChangeText={setGoalDeadline}
+              placeholder="心愿截止日 YYYY-MM-DD（选填）"
+              placeholderTextColor={colors.textMuted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  color: colors.textPrimary,
                   marginBottom: 12,
                 },
               ]}
@@ -1121,6 +1355,104 @@ export const CoupleAssetsScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 onPress={handleSaveAccount}
+                style={[styles.halfBtn, { backgroundColor: colors.primary }]}
+              >
+                <Text style={{ color: '#FFF', fontWeight: '700' }}>保存</Text>
+              </Pressable>
+            </View>
+            {editingAccount ? (
+              <Pressable
+                onPress={() =>
+                  Alert.alert(
+                    '归档停用账户',
+                    `确定归档「${editingAccount.name}」吗？历史账单记录将完整保留。`,
+                    [
+                      { text: '取消', style: 'cancel' },
+                      {
+                        text: '确认停用',
+                        style: 'destructive',
+                        onPress: async () => {
+                          try {
+                            await accountsApi.archive(editingAccount.id);
+                            setAccountModalOpen(false);
+                            loadAll();
+                            showToast('账户已归档停用', 'info');
+                          } catch {
+                            // 拦截器已提示
+                          }
+                        },
+                      },
+                    ],
+                  )
+                }
+                style={{ alignItems: 'center', marginTop: 12 }}
+              >
+                <Text style={{ color: colors.expense, fontSize: 12, fontWeight: '600' }}>
+                  停用该账户
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
+      {/* 编辑情侣空间名称与纪念日弹窗 */}
+      <Modal
+        visible={editSpaceModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditSpaceModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+              修改情侣空间与纪念日
+            </Text>
+            <TextInput
+              value={spaceNameDraft}
+              onChangeText={setSpaceNameDraft}
+              placeholder="空间名称（如：我们的小金库）"
+              placeholderTextColor={colors.textMuted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  color: colors.textPrimary,
+                  marginBottom: 10,
+                },
+              ]}
+            />
+            <TextInput
+              value={spaceDateDraft}
+              onChangeText={setSpaceDateDraft}
+              placeholder="恋爱纪念日 YYYY-MM-DD"
+              placeholderTextColor={colors.textMuted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  color: colors.textPrimary,
+                  marginBottom: 12,
+                },
+              ]}
+            />
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setEditSpaceModalOpen(false)}
+                style={[
+                  styles.halfBtn,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+              >
+                <Text style={{ color: colors.textSecondary }}>取消</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveSpaceInfo}
                 style={[styles.halfBtn, { backgroundColor: colors.primary }]}
               >
                 <Text style={{ color: '#FFF', fontWeight: '700' }}>保存</Text>

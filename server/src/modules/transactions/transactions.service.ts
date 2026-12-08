@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { fromCents, toCents } from '../../common/utils/transformers';
 import {
   AccountEntity,
@@ -763,6 +763,26 @@ export class TransactionsService {
       if (!canPartnerView) {
         throw new ForbiddenException('无权查看该笔账单');
       }
+    } else {
+      // 记录人本人打开账单详情时，自动消掉该笔账单下他人产生的未读互动红点
+      await Promise.all([
+        this.reactionRepo.update(
+          {
+            transactionId: String(tx.id),
+            userId: Not(String(userId)),
+            isRead: false,
+          },
+          { isRead: true },
+        ),
+        this.commentRepo.update(
+          {
+            transactionId: String(tx.id),
+            userId: Not(String(userId)),
+            isRead: false,
+          },
+          { isRead: true },
+        ),
+      ]);
     }
 
     const [enriched] = await this.enrichTransactions([tx], userId);

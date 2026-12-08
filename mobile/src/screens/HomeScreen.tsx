@@ -3,15 +3,17 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { budgetsApi, transactionsApi } from '../api/services';
+import { budgetsApi, categoriesApi, transactionsApi } from '../api/services';
 import { CalendarGrid } from '../components/CalendarGrid';
 import { ScopeSwitcher } from '../components/ScopeSwitcher';
 import { TransactionCard } from '../components/TransactionCard';
@@ -21,7 +23,9 @@ import { useAppTheme } from '../theme/theme';
 import {
   BudgetOverviewResponse,
   CalendarDayStat,
+  CategoryItem,
   TransactionItem,
+  TransactionOwnership,
   TransactionsListResponse,
 } from '../types/api';
 import {
@@ -52,7 +56,18 @@ export const HomeScreen: React.FC = () => {
   const [yearMonth, setYearMonth] = useState(getCurrentYearMonth());
   const [displayMode, setDisplayMode] = useState<'list' | 'calendar'>('list');
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [onlyShared, setOnlyShared] = useState(false);
+  const [ownershipFilter, setOwnershipFilter] = useState<
+    TransactionOwnership | ''
+  >('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [minAmountStr, setMinAmountStr] = useState('');
+  const [maxAmountStr, setMaxAmountStr] = useState('');
+  const [appliedAmountRange, setAppliedAmountRange] = useState<{
+    min?: number;
+    max?: number;
+  }>({});
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
 
@@ -72,8 +87,15 @@ export const HomeScreen: React.FC = () => {
     null,
   );
 
+  useEffect(() => {
+    categoriesApi
+      .list()
+      .then((res) => setCategories(res))
+      .catch(() => {});
+  }, [dataVersion]);
+
   /**
-   * 并行拉取当前月份与视角下的账单流水、日历按日聚合及预算使用进度
+   * 并行拉取当前月份、视角与多维筛选条件下的账单流水、日历按日聚合及预算使用进度
    */
   const fetchHomeData = useCallback(async () => {
     setLoading(true);
@@ -82,7 +104,10 @@ export const HomeScreen: React.FC = () => {
         transactionsApi.list({
           viewScope,
           yearMonth,
-          ownership: onlyShared ? 'SHARED' : undefined,
+          ownership: ownershipFilter || undefined,
+          categoryId: categoryFilter || undefined,
+          minAmount: appliedAmountRange.min,
+          maxAmount: appliedAmountRange.max,
           keyword: appliedKeyword || undefined,
         }),
         transactionsApi.calendar(yearMonth, viewScope),
@@ -96,7 +121,14 @@ export const HomeScreen: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [viewScope, yearMonth, onlyShared, appliedKeyword]);
+  }, [
+    viewScope,
+    yearMonth,
+    ownershipFilter,
+    categoryFilter,
+    appliedAmountRange,
+    appliedKeyword,
+  ]);
 
   useEffect(() => {
     fetchHomeData();
@@ -326,14 +358,22 @@ export const HomeScreen: React.FC = () => {
               </View>
 
               <Pressable
-                onPress={() => setOnlyShared((v) => !v)}
+                onPress={() =>
+                  setOwnershipFilter((prev) =>
+                    prev === 'SHARED' ? '' : 'SHARED',
+                  )
+                }
                 style={[
                   styles.chipBtn,
                   {
-                    backgroundColor: onlyShared
-                      ? colors.incomeSoft
-                      : colors.surface,
-                    borderColor: onlyShared ? colors.income : colors.border,
+                    backgroundColor:
+                      ownershipFilter === 'SHARED'
+                        ? colors.incomeSoft
+                        : colors.surface,
+                    borderColor:
+                      ownershipFilter === 'SHARED'
+                        ? colors.income
+                        : colors.border,
                   },
                 ]}
               >
@@ -341,10 +381,52 @@ export const HomeScreen: React.FC = () => {
                   style={{
                     fontSize: 12,
                     fontWeight: '700',
-                    color: onlyShared ? colors.income : colors.textSecondary,
+                    color:
+                      ownershipFilter === 'SHARED'
+                        ? colors.income
+                        : colors.textSecondary,
                   }}
                 >
-                  仅看共同
+                  仅共同
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setFilterDrawerOpen(true)}
+                style={[
+                  styles.chipBtn,
+                  {
+                    backgroundColor:
+                      categoryFilter ||
+                      ownershipFilter === 'PERSONAL' ||
+                      appliedAmountRange.min !== undefined ||
+                      appliedAmountRange.max !== undefined
+                        ? colors.primarySoft
+                        : colors.surface,
+                    borderColor:
+                      categoryFilter ||
+                      ownershipFilter === 'PERSONAL' ||
+                      appliedAmountRange.min !== undefined ||
+                      appliedAmountRange.max !== undefined
+                        ? colors.primary
+                        : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color:
+                      categoryFilter ||
+                      ownershipFilter === 'PERSONAL' ||
+                      appliedAmountRange.min !== undefined ||
+                      appliedAmountRange.max !== undefined
+                        ? colors.primary
+                        : colors.textSecondary,
+                  }}
+                >
+                  🎛️ 筛选
                 </Text>
               </Pressable>
             </View>
@@ -427,6 +509,213 @@ export const HomeScreen: React.FC = () => {
           )
         }
       />
+
+      {/* 多维搜索筛选抽屉弹窗（支持归属、分类、金额区间组合过滤） */}
+      <Modal
+        visible={filterDrawerOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterDrawerOpen(false)}
+      >
+        <View style={styles.drawerBackdrop}>
+          <View
+            style={[
+              styles.drawerCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.drawerHeader}>
+              <Text style={[styles.drawerTitle, { color: colors.textPrimary }]}>
+                🎛️ 多维账单筛选
+              </Text>
+              <Pressable onPress={() => setFilterDrawerOpen(false)}>
+                <Text style={{ color: colors.textMuted, fontSize: 15 }}>✕</Text>
+              </Pressable>
+            </View>
+
+            <Text style={[styles.drawerLabel, { color: colors.textSecondary }]}>
+              消费归属
+            </Text>
+            <View style={styles.drawerChipWrap}>
+              {(
+                [
+                  { key: '', label: '全部归属' },
+                  { key: 'SHARED', label: '💑 共同消费' },
+                  { key: 'PERSONAL', label: '🙋 个人消费' },
+                ] as const
+              ).map((opt) => {
+                const active = ownershipFilter === opt.key;
+                return (
+                  <Pressable
+                    key={opt.label}
+                    onPress={() => setOwnershipFilter(opt.key)}
+                    style={[
+                      styles.drawerChip,
+                      {
+                        backgroundColor: active
+                          ? colors.primary
+                          : colors.surfaceMuted,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: active ? '#FFF' : colors.textSecondary,
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.drawerLabel, { color: colors.textSecondary }]}>
+              金额区间（元）
+            </Text>
+            <View style={styles.amountRangeRow}>
+              <TextInput
+                value={minAmountStr}
+                onChangeText={setMinAmountStr}
+                keyboardType="decimal-pad"
+                placeholder="最低金额"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.rangeInput,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+              <Text style={{ color: colors.textMuted }}>—</Text>
+              <TextInput
+                value={maxAmountStr}
+                onChangeText={setMaxAmountStr}
+                keyboardType="decimal-pad"
+                placeholder="最高金额"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.rangeInput,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+            </View>
+
+            <Text style={[styles.drawerLabel, { color: colors.textSecondary }]}>
+              按分类筛选
+            </Text>
+            <ScrollView style={{ maxHeight: 190 }}>
+              <View style={styles.drawerChipWrap}>
+                <Pressable
+                  onPress={() => setCategoryFilter('')}
+                  style={[
+                    styles.drawerChip,
+                    {
+                      backgroundColor: !categoryFilter
+                        ? colors.primary
+                        : colors.surfaceMuted,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: !categoryFilter ? '#FFF' : colors.textSecondary,
+                    }}
+                  >
+                    全部分类
+                  </Text>
+                </Pressable>
+                {categories.map((cat) => {
+                  const active = categoryFilter === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => setCategoryFilter(cat.id)}
+                      style={[
+                        styles.drawerChip,
+                        {
+                          backgroundColor: active
+                            ? colors.primary
+                            : colors.surfaceMuted,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '600',
+                          color: active ? '#FFF' : colors.textSecondary,
+                        }}
+                      >
+                        {cat.icon} {cat.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            <View style={styles.drawerFooter}>
+              <Pressable
+                onPress={() => {
+                  setOwnershipFilter('');
+                  setCategoryFilter('');
+                  setMinAmountStr('');
+                  setMaxAmountStr('');
+                  setAppliedAmountRange({});
+                  setKeyword('');
+                  setAppliedKeyword('');
+                  setFilterDrawerOpen(false);
+                }}
+                style={[
+                  styles.drawerActionBtn,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+              >
+                <Text style={{ color: colors.textSecondary, fontWeight: '700' }}>
+                  重置全部
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const minNum =
+                    minAmountStr.trim() !== '' ? Number(minAmountStr) : undefined;
+                  const maxNum =
+                    maxAmountStr.trim() !== '' ? Number(maxAmountStr) : undefined;
+                  setAppliedAmountRange({
+                    min:
+                      minNum !== undefined && Number.isFinite(minNum)
+                        ? minNum
+                        : undefined,
+                    max:
+                      maxNum !== undefined && Number.isFinite(maxNum)
+                        ? maxNum
+                        : undefined,
+                  });
+                  setAppliedKeyword(keyword.trim());
+                  setFilterDrawerOpen(false);
+                }}
+                style={[
+                  styles.drawerActionBtn,
+                  { backgroundColor: colors.primary },
+                ]}
+              >
+                <Text style={{ color: '#FFF', fontWeight: '700' }}>
+                  应用筛选
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -616,5 +905,68 @@ const styles = StyleSheet.create({
   },
   emptySub: {
     fontSize: 12,
+  },
+  drawerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  drawerCard: {
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    padding: 18,
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  drawerTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  drawerLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  drawerChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
+  drawerChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  amountRangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  rangeInput: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    fontSize: 13,
+  },
+  drawerFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  drawerActionBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

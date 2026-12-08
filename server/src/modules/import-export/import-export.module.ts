@@ -489,9 +489,9 @@ export class ImportExportController {
   }
 
   /**
-   * 导出符合筛选条件的 CSV 账单文件（同时支持返回原始文件流或供移动端直接保存的文本接口）
+   * 导出符合筛选条件的 CSV 账单文件（同时兼容 /import-export/export 与 /import-export/export-csv 路径）
    */
-  @Get('import-export/export-csv')
+  @Get(['import-export/export', 'import-export/export-csv'])
   async exportCsv(
     @CurrentUser() user: AuthUserPayload,
     @Query() query: QueryTransactionsDto,
@@ -513,7 +513,8 @@ export class ImportExportController {
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.send(csvContent);
+    res.end(csvContent);
+    return undefined;
   }
 }
 

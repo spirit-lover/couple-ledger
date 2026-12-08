@@ -21,14 +21,19 @@ export class TransformInterceptor<T>
   implements NestInterceptor<T, ApiResponse<T>>
 {
   /**
-   * 拦截控制器返回结果并封装标准信封结构；若已包含标准信封结构则直接透传
+   * 拦截控制器返回结果并封装标准信封结构；
+   * 若响应头已由文件流下载接口直接写出（headersSent），或已包含标准信封结构，则直接原样透传避免二次写流报错
    */
   intercept(
-    _context: ExecutionContext,
+    context: ExecutionContext,
     next: CallHandler,
   ): Observable<ApiResponse<T>> {
     return next.handle().pipe(
       map((data) => {
+        const httpRes = context.switchToHttp().getResponse<{ headersSent?: boolean }>();
+        if (httpRes?.headersSent) {
+          return data as unknown as ApiResponse<T>;
+        }
         if (
           data &&
           typeof data === 'object' &&

@@ -19,7 +19,7 @@ import {
   IsString,
   Min,
 } from 'class-validator';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
   AuthUserPayload,
   CurrentUser,
@@ -172,35 +172,49 @@ export class BudgetsService {
             .getMany()
         : myTxs;
 
+    const memberIds = partner
+      ? [String(userId), String(partner.id)]
+      : [String(userId)];
     const categories = await this.catRepo.find({
-      where: { userId: String(userId) },
+      where: { userId: In(memberIds) },
     });
     const catMap = new Map(categories.map((c) => [String(c.id), c]));
 
     const buildSection = (
       budgets: BudgetEntity[],
       txs: TransactionEntity[],
-      onlySharedForCouple = false,
+      mergeByName = false,
     ) => {
       let totalSpentCents = 0;
       const catSpentMap = new Map<string, number>();
+      const catNameSpentMap = new Map<string, number>();
 
       for (const tx of txs) {
-        if (onlySharedForCouple && tx.ownership !== 'SHARED') {
-          continue;
-        }
         const c = toCents(tx.amount);
+        const txCat = tx.categoryId ? catMap.get(String(tx.categoryId)) : null;
         if (tx.type === 'EXPENSE') {
           totalSpentCents += c;
           if (tx.categoryId) {
             const key = String(tx.categoryId);
             catSpentMap.set(key, (catSpentMap.get(key) || 0) + c);
+            if (txCat?.name) {
+              catNameSpentMap.set(
+                txCat.name,
+                (catNameSpentMap.get(txCat.name) || 0) + c,
+              );
+            }
           }
         } else if (tx.type === 'REFUND') {
           totalSpentCents -= c;
           if (tx.categoryId) {
             const key = String(tx.categoryId);
             catSpentMap.set(key, (catSpentMap.get(key) || 0) - c);
+            if (txCat?.name) {
+              catNameSpentMap.set(
+                txCat.name,
+                (catNameSpentMap.get(txCat.name) || 0) - c,
+              );
+            }
           }
         }
       }
@@ -219,7 +233,12 @@ export class BudgetsService {
         .map((b) => {
           const cid = String(b.categoryId);
           const cat = catMap.get(cid);
-          const spent = fromCents(Math.max(0, catSpentMap.get(cid) || 0));
+          // 情侣共同预算下双方各自拥有独立分类 ID，按分类名称合并双人同名分类支出
+          const rawCents =
+            mergeByName && cat?.name
+              ? catNameSpentMap.get(cat.name) || 0
+              : catSpentMap.get(cid) || 0;
+          const spent = fromCents(Math.max(0, rawCents));
           return {
             id: String(b.id),
             categoryId: cid,
@@ -248,7 +267,7 @@ export class BudgetsService {
     return {
       yearMonth: ym,
       personal: buildSection(personalBudgets, myTxs, false),
-      couple: coupleSpace ? buildSection(coupleBudgets, coupleTxs, false) : null,
+      couple: coupleSpace ? buildSection(coupleBudgets, coupleTxs, true) : null,
     };
   }
 

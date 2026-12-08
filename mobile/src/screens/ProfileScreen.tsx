@@ -74,6 +74,7 @@ export const ProfileScreen: React.FC = () => {
   const [coupleBudgetStr, setCoupleBudgetStr] = useState('');
 
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
   const [newCatIcon, setNewCatIcon] = useState('🛒');
@@ -155,7 +156,7 @@ export const ProfileScreen: React.FC = () => {
   };
 
   /**
-   * 新增自定义收支分类
+   * 新增或重命名保存自定义收支分类
    */
   const handleCreateCategory = async () => {
     if (!newCatName.trim()) {
@@ -163,13 +164,23 @@ export const ProfileScreen: React.FC = () => {
       return;
     }
     try {
-      await categoriesApi.create({
-        name: newCatName,
-        type: newCatType,
-        icon: newCatIcon || '🛒',
-      });
-      setNewCatName('');
-      showToast('自定义分类已添加', 'success');
+      if (editingCatId) {
+        await categoriesApi.update(editingCatId, {
+          name: newCatName,
+          icon: newCatIcon || '🛒',
+        });
+        setEditingCatId(null);
+        setNewCatName('');
+        showToast('分类已修改', 'success');
+      } else {
+        await categoriesApi.create({
+          name: newCatName,
+          type: newCatType,
+          icon: newCatIcon || '🛒',
+        });
+        setNewCatName('');
+        showToast('自定义分类已添加', 'success');
+      }
       loadMeta();
     } catch {
       // 保留草稿
@@ -787,32 +798,71 @@ export const ProfileScreen: React.FC = () => {
                   { backgroundColor: colors.primary },
                 ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>添加</Text>
+                <Text style={{ color: '#FFF', fontWeight: '700' }}>
+                  {editingCatId ? '保存' : '添加'}
+                </Text>
               </Pressable>
             </View>
 
             <ScrollView style={{ maxHeight: 260, marginVertical: 8 }}>
               {categories
                 .filter((c) => c.type === newCatType)
-                .map((c) => (
+                .map((c, idx, arr) => (
                   <View key={c.id} style={styles.listRow}>
-                    <Text style={{ color: colors.textPrimary, fontSize: 14 }}>
+                    <Text style={{ color: colors.textPrimary, fontSize: 14, flex: 1 }}>
                       {c.icon} {c.name}
                     </Text>
-                    <Pressable
-                      onPress={async () => {
-                        try {
-                          await categoriesApi.archive(c.id);
-                          loadMeta();
-                        } catch {
-                          // 拦截器已提示
-                        }
-                      }}
-                    >
-                      <Text style={{ color: colors.expense, fontSize: 12 }}>
-                        停用
-                      </Text>
-                    </Pressable>
+                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                      {idx > 0 ? (
+                        <Pressable
+                          onPress={async () => {
+                            try {
+                              const prev = arr[idx - 1];
+                              await Promise.all([
+                                categoriesApi.update(c.id, {
+                                  sortOrder: prev.sortOrder,
+                                }),
+                                categoriesApi.update(prev.id, {
+                                  sortOrder: c.sortOrder,
+                                }),
+                              ]);
+                              loadMeta();
+                            } catch {
+                              // 拦截器已提示
+                            }
+                          }}
+                        >
+                          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                            ↑上移
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable
+                        onPress={() => {
+                          setEditingCatId(c.id);
+                          setNewCatIcon(c.icon);
+                          setNewCatName(c.name);
+                        }}
+                      >
+                        <Text style={{ color: colors.primary, fontSize: 12 }}>
+                          重命名
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={async () => {
+                          try {
+                            await categoriesApi.archive(c.id);
+                            loadMeta();
+                          } catch {
+                            // 拦截器已提示
+                          }
+                        }}
+                      >
+                        <Text style={{ color: colors.expense, fontSize: 12 }}>
+                          停用
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 ))}
             </ScrollView>

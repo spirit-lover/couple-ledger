@@ -26,12 +26,15 @@ export class TransactionReactionEntity {
   @Column({ type: 'varchar', length: 16 })
   emoji: string;
 
+  @Column({ name: 'is_read', type: 'boolean', default: false })
+  isRead: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }
 
 /**
- * 账单留言评论实体：支持情侣间对单笔账单展开轻量互动讨论
+ * 账单留言评论实体：支持情侣间对单笔账单展开轻量互动讨论，并记录账单主人已读状态
  */
 @Entity('transaction_comments')
 export class TransactionCommentEntity {
@@ -47,6 +50,9 @@ export class TransactionCommentEntity {
 
   @Column({ type: 'varchar', length: 300 })
   content: string;
+
+  @Column({ name: 'is_read', type: 'boolean', default: false })
+  isRead: boolean;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

@@ -12,12 +12,41 @@ interface ApiEnvelope<T = unknown> {
 /**
  * 统一 HTTP 请求客户端：
  * 1. 动态注入用户在设置中配置的 API BaseURL 与 Bearer Token；
- * 2. 遇到 401 自动尝试 RefreshToken 无感续期，失效则清理会话返回登录页；
- * 3. 统一解包后端 data 并对失败请求执行单次 Toast 提示，页面层无需重复弹窗。
+ * 2. 公共请求层并发写操作防重（防止短时间连点发出完全相同的非幂等写请求）；
+ * 3. 遇到 401 自动尝试 RefreshToken 无感续期，失效则清理会话返回登录页；
+ * 4. 统一解包后端 data 并对失败请求执行单次 Toast 提示，页面层无需重复弹窗。
  */
 export const httpClient = axios.create({
   timeout: 15000,
 });
+
+const inflightWriteKeys = new Set<string>();
+
+/**
+ * 为非 GET 写请求计算请求指纹（排除 FormData 文件流），用于公共请求层防连点重发
+ */
+function buildWriteDedupKey(config: InternalAxiosRequestConfig): string | null {
+  const method = (config.method || 'get').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return null;
+  }
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    return null;
+  }
+  const serialized =
+    typeof config.data === 'string'
+      ? config.data
+      : JSON.stringify(config.data ?? {});
+  return `${method}:${config.url || ''}:${serialized}`;
+}
+
+function releaseWriteDedupKey(config?: InternalAxiosRequestConfig) {
+  if (!config) return;
+  const key = (config as InternalAxiosRequestConfig & { _dedupKey?: string })._dedupKey;
+  if (key) {
+    inflightWriteKeys.delete(key);
+  }
+}
 
 httpClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const baseURL = useSettingsStore.getState().apiBaseUrl;
@@ -26,6 +55,21 @@ httpClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+
+  const dedupKey = buildWriteDedupKey(config);
+  if (dedupKey) {
+    if (inflightWriteKeys.has(dedupKey)) {
+      const dupErr = new Error('请求正在提交中，请勿重复点击') as Error & {
+        __isDuplicateRequest?: boolean;
+      };
+      dupErr.__isDuplicateRequest = true;
+      return Promise.reject(dupErr);
+    }
+    inflightWriteKeys.add(dedupKey);
+    (config as InternalAxiosRequestConfig & { _dedupKey?: string })._dedupKey =
+      dedupKey;
+  }
+
   return config;
 });
 
@@ -69,16 +113,23 @@ async function tryRefreshAccessToken(): Promise<string | null> {
 
 httpClient.interceptors.response.use(
   (response) => {
+    releaseWriteDedupKey(response.config);
     const payload = response.data as ApiEnvelope;
     if (payload && typeof payload === 'object' && 'data' in payload) {
       return payload.data as any;
     }
     return response.data;
   },
-  async (error: AxiosError<ApiEnvelope>) => {
+  async (error: AxiosError<ApiEnvelope> & { __isDuplicateRequest?: boolean }) => {
+    if (error?.__isDuplicateRequest) {
+      return Promise.reject(error);
+    }
+
     const originalRequest = error.config as InternalAxiosRequestConfig & {
       _retried?: boolean;
+      _dedupKey?: string;
     };
+    releaseWriteDedupKey(originalRequest);
 
     if (
       error.response?.status === 401 &&

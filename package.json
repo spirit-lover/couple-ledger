@@ -5,13 +5,16 @@
   "description": "情侣双人协同记账全栈项目（NestJS + MySQL + React Native Expo）",
   "scripts": {
     "install:all": "pnpm --dir server install && pnpm --dir mobile install",
-    "dev:server": "pnpm --dir server run start:dev",
-    "dev:mobile": "pnpm --dir mobile run start",
-    "build:server": "pnpm --dir server run build",
-    "test:server": "pnpm --dir server run test",
-    "test:mobile": "pnpm --dir mobile run test",
-    "typecheck:server": "pnpm --dir server run typecheck",
-    "typecheck:mobile": "pnpm --dir mobile run typecheck",
+    "dev:server": "pnpm --filter ./server run start:dev",
+    "dev:mobile": "pnpm --filter ./mobile run start",
+    "build:server": "pnpm --filter ./server run build",
+    "test": "pnpm --filter ./server run test && pnpm --filter ./mobile run test",
+    "test:server": "pnpm --filter ./server run test",
+    "test:mobile": "pnpm --filter ./mobile run test",
+    "lint": "pnpm --filter ./server run typecheck && pnpm --filter ./mobile run typecheck",
+    "typecheck": "pnpm --filter ./server run typecheck && pnpm --filter ./mobile run typecheck",
+    "typecheck:server": "pnpm --filter ./server run typecheck",
+    "typecheck:mobile": "pnpm --filter ./mobile run typecheck",
     "build:apk:local": "powershell -ExecutionPolicy Bypass -File ./mobile/scripts/build-android-apk.ps1"
   }
 }

@@ -69,6 +69,12 @@ export const RecordModalScreen: React.FC = () => {
     editingTx?.ownership || 'PERSONAL',
   );
   const [needAa, setNeedAa] = useState<boolean>(editingTx?.needAa ?? false);
+  const [customShareStr, setCustomShareStr] = useState<string>(
+    editingTx?.payerShareAmount !== null &&
+      editingTx?.payerShareAmount !== undefined
+      ? String(editingTx.payerShareAmount)
+      : '',
+  );
   const [isPrivate, setIsPrivate] = useState<boolean>(
     editingTx?.isPrivate ?? false,
   );
@@ -81,7 +87,6 @@ export const RecordModalScreen: React.FC = () => {
       : new Date().toISOString().slice(0, 10),
   );
 
-  const [submitting, setSubmitting] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
 
   useEffect(() => {
@@ -124,22 +129,37 @@ export const RecordModalScreen: React.FC = () => {
   };
 
   /**
-   * 从相册选择或拍照上传账单凭证小票（最多 3 张）
+   * 支持从相册选图或直接调用相机拍摄账单小票凭证（最多 3 张，loading 在 finally 关闭）
    */
-  const handlePickImage = async () => {
+  const handlePickImage = async (mode: 'library' | 'camera') => {
     if (images.length >= 3) {
       showToast('每笔账单最多上传 3 张凭证图片', 'info');
       return;
     }
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      showToast('请允许访问相册以添加凭证图片', 'error');
-      return;
+
+    let picked: ImagePicker.ImagePickerResult;
+    if (mode === 'camera') {
+      const camPerm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!camPerm.granted) {
+        showToast('请授予相机权限以拍摄小票凭证', 'error');
+        return;
+      }
+      picked = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.7,
+      });
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('请允许访问相册以添加凭证图片', 'error');
+        return;
+      }
+      picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.7,
+      });
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.7,
-    });
+
     if (picked.canceled || !picked.assets?.[0]) {
       return;
     }
@@ -166,7 +186,7 @@ export const RecordModalScreen: React.FC = () => {
   };
 
   /**
-   * 完成必填项检查后直接提交后端（失败保留页面所有草稿状态，loading 在 finally 中关闭）
+   * 完成必填项校验后直接提交后端（并发防重由公共请求层负责，失败保留页面全部输入草稿）
    */
   const handleSubmit = async (finalAmount: number) => {
     if (!finalAmount || finalAmount <= 0) {
@@ -192,6 +212,15 @@ export const RecordModalScreen: React.FC = () => {
       ? `${occurredDate.trim()}T${timeSuffix}`
       : now.toISOString();
 
+    const effectiveNeedAa =
+      type === 'EXPENSE' && ownership === 'SHARED' && !isPrivate
+        ? needAa
+        : false;
+    const parsedCustomShare =
+      effectiveNeedAa && customShareStr.trim() !== ''
+        ? Number(customShareStr.trim())
+        : null;
+
     const payload = {
       type,
       amount: finalAmount,
@@ -199,10 +228,11 @@ export const RecordModalScreen: React.FC = () => {
       accountId,
       targetAccountId: type === 'TRANSFER' ? targetAccountId : null,
       ownership: type === 'TRANSFER' ? ('PERSONAL' as const) : ownership,
-      needAa:
-        type === 'EXPENSE' && ownership === 'SHARED' && !isPrivate
-          ? needAa
-          : false,
+      needAa: effectiveNeedAa,
+      payerShareAmount:
+        parsedCustomShare !== null && Number.isFinite(parsedCustomShare)
+          ? parsedCustomShare
+          : null,
       isPrivate,
       occurredAt: occurredAtIso,
       note,
@@ -210,7 +240,6 @@ export const RecordModalScreen: React.FC = () => {
       images,
     };
 
-    setSubmitting(true);
     try {
       if (editingTx) {
         await transactionsApi.update(editingTx.id, payload);
@@ -223,8 +252,6 @@ export const RecordModalScreen: React.FC = () => {
       navigation.goBack();
     } catch {
       // 保留草稿
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -473,23 +500,56 @@ export const RecordModalScreen: React.FC = () => {
             </View>
 
             {type === 'EXPENSE' && ownership === 'SHARED' && !isPrivate ? (
-              <View style={[styles.switchLine, styles.dividerTop]}>
-                <View style={styles.flex}>
-                  <Text
-                    style={[styles.switchTitle, { color: colors.textPrimary }]}
-                  >
-                    纳入 AA 垫付平账（50% : 50%）
-                  </Text>
-                  <Text style={[styles.switchDesc, { color: colors.textMuted }]}>
-                    开启后自动计入双人待平账差额
-                  </Text>
+              <>
+                <View style={[styles.switchLine, styles.dividerTop]}>
+                  <View style={styles.flex}>
+                    <Text
+                      style={[styles.switchTitle, { color: colors.textPrimary }]}
+                    >
+                      纳入 AA 垫付平账（默认 50% : 50%）
+                    </Text>
+                    <Text style={[styles.switchDesc, { color: colors.textMuted }]}>
+                      开启后自动计入双人待平账差额，也支持下方自定义我承担金额
+                    </Text>
+                  </View>
+                  <Switch
+                    value={needAa}
+                    onValueChange={setNeedAa}
+                    trackColor={{ true: colors.primary }}
+                  />
                 </View>
-                <Switch
-                  value={needAa}
-                  onValueChange={setNeedAa}
-                  trackColor={{ true: colors.primary }}
-                />
-              </View>
+
+                {needAa ? (
+                  <View style={[styles.switchLine, { marginTop: 8 }]}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: colors.textSecondary,
+                        fontWeight: '600',
+                      }}
+                    >
+                      我个人承担额（留空默认对半均摊）：
+                    </Text>
+                    <TextInput
+                      value={customShareStr}
+                      onChangeText={setCustomShareStr}
+                      keyboardType="decimal-pad"
+                      placeholder="默认 50%"
+                      placeholderTextColor={colors.textMuted}
+                      style={[
+                        styles.dateInput,
+                        {
+                          width: 96,
+                          height: 34,
+                          backgroundColor: colors.surfaceMuted,
+                          color: colors.textPrimary,
+                          textAlign: 'right',
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
+              </>
             ) : null}
 
             <View style={[styles.switchLine, styles.dividerTop]}>
@@ -606,22 +666,40 @@ export const RecordModalScreen: React.FC = () => {
             ))}
 
             {images.length < 3 ? (
-              <Pressable
-                onPress={handlePickImage}
-                disabled={uploadingImg}
-                style={[
-                  styles.addPhotoBtn,
-                  {
-                    backgroundColor: colors.surfaceMuted,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Text style={{ fontSize: 18 }}>📷</Text>
-                <Text style={{ fontSize: 10, color: colors.textMuted }}>
-                  {uploadingImg ? '上传中...' : '小票凭证'}
-                </Text>
-              </Pressable>
+              <>
+                <Pressable
+                  onPress={() => handlePickImage('camera')}
+                  disabled={uploadingImg}
+                  style={[
+                    styles.addPhotoBtn,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 17 }}>📷</Text>
+                  <Text style={{ fontSize: 10, color: colors.textMuted }}>
+                    {uploadingImg ? '上传中' : '拍小票'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handlePickImage('library')}
+                  disabled={uploadingImg}
+                  style={[
+                    styles.addPhotoBtn,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 17 }}>🖼️</Text>
+                  <Text style={{ fontSize: 10, color: colors.textMuted }}>
+                    {uploadingImg ? '上传中' : '相册选'}
+                  </Text>
+                </Pressable>
+              </>
             ) : null}
           </View>
         </View>
@@ -632,7 +710,6 @@ export const RecordModalScreen: React.FC = () => {
         expression={expression}
         onChangeExpression={setExpression}
         onSubmit={handleSubmit}
-        submitting={submitting}
       />
     </SafeAreaView>
   );
