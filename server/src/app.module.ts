@@ -63,6 +63,9 @@ export class HealthController {
         charset: 'utf8mb4',
         bigNumberStrings: true,
         supportBigNumbers: true,
+        extra: {
+          allowPublicKeyRetrieval: true,
+        },
       }),
     }),
     AuthModule,
