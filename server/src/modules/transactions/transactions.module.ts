@@ -15,7 +15,6 @@ import {
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
 import {
-  AccountEntity,
   CategoryEntity,
   TransactionCommentEntity,
   TransactionEntity,
@@ -98,7 +97,6 @@ export class TransactionsController {
     TypeOrmModule.forFeature([
       TransactionEntity,
       CategoryEntity,
-      AccountEntity,
       UserEntity,
       TransactionReactionEntity,
       TransactionCommentEntity,

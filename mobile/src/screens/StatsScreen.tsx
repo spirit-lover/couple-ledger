@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { reportsApi } from '../api/services';
 import { ScopeSwitcher } from '../components/ScopeSwitcher';
 import { CategoryDonutChart, TrendBarChart } from '../components/SvgCharts';
@@ -29,6 +29,7 @@ import {
  */
 export const StatsScreen: React.FC = () => {
   const colors = useAppTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const viewScope = useSettingsStore((s) => s.viewScope);
   const dataVersion = useAuthStore((s) => s.dataVersion);
@@ -86,7 +87,10 @@ export const StatsScreen: React.FC = () => {
       style={[styles.safe, { backgroundColor: colors.background }]}
     >
       <ScrollView
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[
+          styles.body,
+          { paddingBottom: 96 + insets.bottom },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={loading}
@@ -256,10 +260,10 @@ export const StatsScreen: React.FC = () => {
                 />
               </View>
               <View style={styles.comparePercentRow}>
-                <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                <Text style={{ fontSize: 12, color: colors.textMuted }}>
                   占比 {report.coupleComparison.myPercent}%
                 </Text>
-                <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                <Text style={{ fontSize: 12, color: colors.textMuted }}>
                   占比 {report.coupleComparison.partnerPercent}%
                 </Text>
               </View>
@@ -276,7 +280,7 @@ export const StatsScreen: React.FC = () => {
                 <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
                   📊 收支趋势
                 </Text>
-                <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                <Text style={{ fontSize: 12, color: colors.textMuted }}>
                   红: 支出 · 绿: 收入
                 </Text>
               </View>
@@ -488,7 +492,7 @@ const styles = StyleSheet.create({
     paddingBottom: 96,
   },
   pageTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     marginTop: 8,
     marginBottom: 12,
@@ -537,7 +541,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
   },
   compareRow: {

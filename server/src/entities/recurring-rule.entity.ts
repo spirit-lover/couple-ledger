@@ -40,9 +40,6 @@ export class RecurringRuleEntity {
   @Column({ name: 'category_id', type: 'bigint', unsigned: true })
   categoryId: string;
 
-  @Column({ name: 'account_id', type: 'bigint', unsigned: true })
-  accountId: string;
-
   @Column({ type: 'varchar', length: 16, default: 'PERSONAL' })
   ownership: TransactionOwnership;
 

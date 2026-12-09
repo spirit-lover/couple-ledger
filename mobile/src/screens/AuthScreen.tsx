@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -61,7 +62,7 @@ export const AuthScreen: React.FC = () => {
 
       await setSession(res);
       showToast(
-        mode === 'login' ? '欢迎回来！' : '注册成功，已初始化默认账户与分类',
+        mode === 'login' ? '欢迎回来！' : '注册成功，已初始化默认收支分类',
         'success',
       );
     } catch {
@@ -114,12 +115,16 @@ export const AuthScreen: React.FC = () => {
           </View>
 
           <View style={styles.brandBox}>
-            <Text style={styles.logoEmoji}>💑</Text>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.logoImage}
+              resizeMode="cover"
+            />
             <Text style={[styles.appName, { color: colors.textPrimary }]}>
-              双人记账
+              拾光双记
             </Text>
             <Text style={[styles.tagline, { color: colors.textMuted }]}>
-              各自独立记账 · 实时透明互看 · 共同守护小金库
+              轻快记录日常收支 · 亦可与 TA 透明共享
             </Text>
           </View>
 
@@ -354,9 +359,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 24,
   },
-  logoEmoji: {
-    fontSize: 48,
-    marginBottom: 8,
+  logoImage: {
+    width: 76,
+    height: 76,
+    borderRadius: 20,
+    marginBottom: 12,
   },
   appName: {
     fontSize: 28,
@@ -364,7 +371,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   tagline: {
-    fontSize: 13,
+    fontSize: 14,
   },
   card: {
     borderRadius: 20,

@@ -1,7 +1,4 @@
 import {
-  AccountItem,
-  AccountType,
-  AccountsSummaryResponse,
   AuthResponse,
   BudgetOverviewResponse,
   CalendarResponse,
@@ -10,7 +7,6 @@ import {
   RecurringRuleItem,
   ReportAnalyticsResponse,
   ReportPeriod,
-  SavingsGoalItem,
   SettlementSummaryResponse,
   TransactionItem,
   TransactionOwnership,
@@ -48,32 +44,6 @@ export const couplesApi = {
   updateInfo: (data: { spaceName?: string; anniversaryDate?: string }) =>
     httpClient.patch<any, CoupleInfoResponse>('/couples/info', data),
   unbind: () => httpClient.post<any, { unbound: boolean }>('/couples/unbind'),
-};
-
-/**
- * 多资产账户接口集合
- */
-export const accountsApi = {
-  list: () => httpClient.get<any, AccountsSummaryResponse>('/accounts'),
-  create: (data: {
-    name: string;
-    type: AccountType;
-    icon?: string;
-    color?: string;
-    balance?: number;
-    includeInNetWorth?: boolean;
-  }) => httpClient.post<any, AccountItem>('/accounts', data),
-  update: (
-    id: string,
-    data: Partial<{
-      name: string;
-      type: AccountType;
-      balance: number;
-      includeInNetWorth: boolean;
-    }>,
-  ) => httpClient.patch<any, AccountItem>(`/accounts/${id}`, data),
-  archive: (id: string) =>
-    httpClient.delete<any, { archived: boolean }>(`/accounts/${id}`),
 };
 
 /**
@@ -127,7 +97,6 @@ export const transactionsApi = {
     endDate?: string;
     type?: TransactionType;
     categoryId?: string;
-    accountId?: string;
     ownership?: TransactionOwnership;
     keyword?: string;
     minAmount?: number;
@@ -147,8 +116,6 @@ export const transactionsApi = {
     type: TransactionType;
     amount: number;
     categoryId?: string | null;
-    accountId: string;
-    targetAccountId?: string | null;
     relatedTransactionId?: string | null;
     ownership?: TransactionOwnership;
     needAa?: boolean;
@@ -157,7 +124,6 @@ export const transactionsApi = {
     occurredAt?: string;
     note?: string;
     tags?: string[];
-    images?: string[];
   }) => httpClient.post<any, TransactionItem>('/transactions', data),
 
   update: (id: string, data: Record<string, unknown>) =>
@@ -218,35 +184,6 @@ export const budgetsApi = {
 };
 
 /**
- * 情侣共同存钱罐接口集合
- */
-export const savingsApi = {
-  list: () => httpClient.get<any, SavingsGoalItem[]>('/savings'),
-  create: (data: {
-    name: string;
-    targetAmount: number;
-    icon?: string;
-    color?: string;
-    deadline?: string;
-  }) => httpClient.post<any, SavingsGoalItem[]>('/savings', data),
-  operate: (
-    goalId: string,
-    data: {
-      type: 'DEPOSIT' | 'WITHDRAW';
-      amount: number;
-      accountId?: string;
-      note?: string;
-    },
-  ) =>
-    httpClient.post<any, SavingsGoalItem[]>(
-      `/savings/${goalId}/records`,
-      data,
-    ),
-  remove: (goalId: string) =>
-    httpClient.delete<any, SavingsGoalItem[]>(`/savings/${goalId}`),
-};
-
-/**
  * 周期自动记账接口集合
  */
 export const recurringApi = {
@@ -256,13 +193,25 @@ export const recurringApi = {
     type: 'EXPENSE' | 'INCOME';
     amount: number;
     categoryId: string;
-    accountId: string;
     ownership?: TransactionOwnership;
     needAa?: boolean;
     frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
     nextRunDate?: string;
     note?: string;
   }) => httpClient.post<any, RecurringRuleItem[]>('/recurring', data),
+  update: (
+    id: string,
+    data: Partial<{
+      name: string;
+      type: 'EXPENSE' | 'INCOME';
+      amount: number;
+      categoryId: string;
+      ownership: TransactionOwnership;
+      needAa: boolean;
+      frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
+      note: string;
+    }>,
+  ) => httpClient.patch<any, RecurringRuleItem[]>(`/recurring/${id}`, data),
   toggle: (id: string, isActive: boolean) =>
     httpClient.patch<any, RecurringRuleItem[]>(`/recurring/${id}/toggle`, {
       isActive,

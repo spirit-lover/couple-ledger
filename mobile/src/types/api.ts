@@ -1,7 +1,6 @@
 export type ViewScope = 'all' | 'mine' | 'partner';
-export type TransactionType = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'REFUND';
+export type TransactionType = 'EXPENSE' | 'INCOME' | 'REFUND';
 export type TransactionOwnership = 'PERSONAL' | 'SHARED';
-export type AccountType = 'CASH' | 'WECHAT' | 'ALIPAY' | 'BANK' | 'CREDIT' | 'OTHER';
 export type ReportPeriod = 'week' | 'month' | 'year';
 
 export interface PartnerBrief {
@@ -39,27 +38,6 @@ export interface CoupleInfoResponse {
     createdAt: string;
   } | null;
   partner: PartnerBrief | null;
-}
-
-export interface AccountItem {
-  id: string;
-  userId: string;
-  name: string;
-  type: AccountType;
-  icon: string;
-  color: string;
-  balance: number;
-  includeInNetWorth: boolean;
-  sortOrder: number;
-}
-
-export interface AccountsSummaryResponse {
-  summary: {
-    totalAssets: number;
-    totalLiabilities: number;
-    netWorth: number;
-  };
-  accounts: AccountItem[];
 }
 
 export interface CategoryItem {
@@ -130,18 +108,6 @@ export interface TransactionItem {
     icon: string;
     color: string;
   } | null;
-  accountId: string;
-  account: {
-    id: string;
-    name: string;
-    icon: string;
-  } | null;
-  targetAccountId: string | null;
-  targetAccount: {
-    id: string;
-    name: string;
-    icon: string;
-  } | null;
   relatedTransactionId: string | null;
   ownership: TransactionOwnership;
   needAa: boolean;
@@ -151,7 +117,6 @@ export interface TransactionItem {
   occurredAt: string;
   note: string;
   tags: string[];
-  images: string[];
   reactions: ReactionItem[];
   commentCount: number;
   comments?: CommentItem[];
@@ -236,35 +201,6 @@ export interface SettlementSummaryResponse {
   }>;
 }
 
-export interface SavingsGoalItem {
-  id: string;
-  coupleSpaceId: string | null;
-  ownerUserId: string;
-  name: string;
-  targetAmount: number;
-  currentAmount: number;
-  icon: string;
-  color: string;
-  deadline: string | null;
-  status: 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
-  progressPercent: number;
-  contributions: Array<{
-    userId: string;
-    nickname: string;
-    netAmount: number;
-  }>;
-  recentRecords: Array<{
-    id: string;
-    goalId: string;
-    userId: string;
-    nickname: string;
-    type: 'DEPOSIT' | 'WITHDRAW';
-    amount: number;
-    note: string;
-    createdAt: string;
-  }>;
-}
-
 export interface RecurringRuleItem {
   id: string;
   userId: string;
@@ -272,7 +208,6 @@ export interface RecurringRuleItem {
   type: 'EXPENSE' | 'INCOME';
   amount: number;
   categoryId: string;
-  accountId: string;
   ownership: TransactionOwnership;
   needAa: boolean;
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';

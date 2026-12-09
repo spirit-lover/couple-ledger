@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -6,11 +7,11 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../theme/theme';
 import {
   appendCalculatorKey,
   evaluateCalculatorExpression,
-  formatMoney,
   hasPendingOperator,
 } from '../utils/calculator';
 
@@ -18,6 +19,7 @@ interface CalculatorPadProps {
   expression: string;
   onChangeExpression: (next: string) => void;
   onSubmit: (finalAmount: number) => void;
+  accentColor?: string;
   submitting?: boolean;
 }
 
@@ -29,15 +31,18 @@ const ROWS = [
 ];
 
 /**
- * 极速记账数字运算键盘：支持连续加减表达式实时求值，含中间运算符时右下角变为 "="，否则为 "完成记账"
+ * 极速记账数字运算键盘：支持连续加减表达式实时求值，含中间运算符时确认键变为 "="，否则为 "保存"；底部完整适配全面屏安全区
  */
 export const CalculatorPad: React.FC<CalculatorPadProps> = ({
   expression,
   onChangeExpression,
   onSubmit,
+  accentColor,
   submitting = false,
 }) => {
   const colors = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const actionBg = accentColor || colors.primary;
   const isPendingMath = hasPendingOperator(expression);
   const previewValue = evaluateCalculatorExpression(expression);
 
@@ -61,55 +66,74 @@ export const CalculatorPad: React.FC<CalculatorPadProps> = ({
     <View
       style={[
         styles.wrapper,
-        { backgroundColor: colors.surface, borderTopColor: colors.border },
+        {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          paddingBottom: Math.max(insets.bottom, 12),
+        },
       ]}
     >
-      <View style={styles.displayBar}>
-        <Text style={[styles.exprText, { color: colors.textMuted }]} numberOfLines={1}>
-          {isPendingMath ? `${expression} =` : '金额'}
-        </Text>
-        <Text style={[styles.amountText, { color: colors.primary }]} numberOfLines={1}>
-          {isPendingMath ? formatMoney(previewValue) : `¥${expression}`}
-        </Text>
-      </View>
-
       <View style={styles.grid}>
         {ROWS.map((row, rowIndex) => (
           <View key={rowIndex} style={styles.row}>
             {row.map((key) => {
               const isAction = key === 'ACTION';
-              let label = key;
-              if (key === 'BACKSPACE') label = '⌫';
-              if (key === 'CLEAR') label = '清零';
-              if (isAction) label = isPendingMath ? '=' : '保存';
+              const isOp = key === '+' || key === '-' || key === 'BACKSPACE';
 
               return (
                 <Pressable
                   key={key}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    key === 'BACKSPACE'
+                      ? '退格'
+                      : key === 'CLEAR'
+                        ? '清零'
+                        : isAction
+                          ? isPendingMath
+                            ? '等于'
+                            : '保存账单'
+                          : key
+                  }
                   onPress={() => handlePressKey(key)}
                   style={({ pressed }) => [
                     styles.keyBtn,
                     {
                       backgroundColor: isAction
-                        ? colors.primary
-                        : colors.surfaceMuted,
-                      opacity: pressed ? 0.78 : 1,
+                        ? actionBg
+                        : isOp
+                          ? colors.background
+                          : colors.surfaceMuted,
+                      opacity: pressed ? 0.72 : 1,
                     },
                   ]}
                 >
                   {isAction && submitting ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : key === 'BACKSPACE' ? (
+                    <Ionicons
+                      name="backspace-outline"
+                      size={22}
+                      color={colors.textPrimary}
+                    />
                   ) : (
                     <Text
                       style={[
                         styles.keyText,
                         {
                           color: isAction ? '#FFFFFF' : colors.textPrimary,
-                          fontSize: key === 'CLEAR' || isAction ? 15 : 20,
+                          fontSize:
+                            key === 'CLEAR' ? 15 : isAction ? 17 : 21,
                         },
                       ]}
                     >
-                      {label}
+                      {key === 'CLEAR'
+                        ? '清零'
+                        : isAction
+                          ? isPendingMath
+                            ? '='
+                            : '保存'
+                          : key}
                     </Text>
                   )}
                 </Pressable>
@@ -127,24 +151,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingHorizontal: 12,
     paddingTop: 10,
-    paddingBottom: 14,
-  },
-  displayBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    paddingHorizontal: 6,
-    marginBottom: 8,
-  },
-  exprText: {
-    fontSize: 13,
-    flex: 1,
-    marginRight: 10,
-  },
-  amountText: {
-    fontSize: 28,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
   },
   grid: {
     gap: 8,
@@ -155,8 +161,8 @@ const styles = StyleSheet.create({
   },
   keyBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: 12,
+    height: 50,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },

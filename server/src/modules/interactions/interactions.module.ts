@@ -254,7 +254,7 @@ export class InteractionsService {
         emoji: r.emoji,
         content: null,
         billCategoryName:
-          cat?.name || (bill.type === 'TRANSFER' ? '账户互转' : '账单'),
+          cat?.name || (bill.type === 'REFUND' ? '关联退款' : '账单'),
         billCategoryIcon: cat?.icon || '📝',
         billAmount: bill.amount,
         billNote: bill.note || '',
@@ -277,7 +277,7 @@ export class InteractionsService {
         emoji: null,
         content: c.content,
         billCategoryName:
-          cat?.name || (bill.type === 'TRANSFER' ? '账户互转' : '账单'),
+          cat?.name || (bill.type === 'REFUND' ? '关联退款' : '账单'),
         billCategoryIcon: cat?.icon || '📝',
         billAmount: bill.amount,
         billNote: bill.note || '',

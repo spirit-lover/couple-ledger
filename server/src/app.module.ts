@@ -10,7 +10,6 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { ALL_ENTITIES } from './entities';
-import { AccountsModule } from './modules/accounts/accounts.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BudgetsModule } from './modules/budgets/budgets.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -19,7 +18,6 @@ import { ImportExportModule } from './modules/import-export/import-export.module
 import { InteractionsModule } from './modules/interactions/interactions.module';
 import { RecurringModule } from './modules/recurring/recurring.module';
 import { ReportsModule } from './modules/reports/reports.module';
-import { SavingsModule } from './modules/savings/savings.module';
 import { SettlementsModule } from './modules/settlements/settlements.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
 
@@ -70,13 +68,11 @@ export class HealthController {
     }),
     AuthModule,
     CouplesModule,
-    AccountsModule,
     CategoriesModule,
     TransactionsModule,
     InteractionsModule,
     SettlementsModule,
     BudgetsModule,
-    SavingsModule,
     RecurringModule,
     ReportsModule,
     ImportExportModule,

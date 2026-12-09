@@ -1,7 +1,9 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,33 +17,51 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  accountsApi,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import {
   authApi,
   budgetsApi,
   categoriesApi,
   importExportApi,
   recurringApi,
 } from '../api/services';
+import { UserAvatar } from '../components/UserAvatar';
 import { useAuthStore } from '../store/useAuthStore';
 import { ThemeMode, useSettingsStore } from '../store/useSettingsStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
 import {
-  AccountItem,
   BudgetOverviewResponse,
   CategoryItem,
   RecurringRuleItem,
+  TransactionOwnership,
 } from '../types/api';
 import { formatMoney, getCurrentYearMonth } from '../utils/calculator';
 
+const QUICK_REMINDER_TIMES = [
+  { label: '20:00', hour: 20, minute: 0 },
+  { label: '21:00', hour: 21, minute: 0 },
+  { label: '21:30', hour: 21, minute: 30 },
+  { label: '22:00', hour: 22, minute: 0 },
+];
+
 /**
- * 我的与效率安全中心页面：
- * 汇总月度预算（个人/情侣共同）、自定义分类、周期自动记账、微信支付宝 CSV 导入导出、每日提醒、指纹密码锁与深色模式
+ * 格式化小时分钟为 HH:mm
+ */
+function formatHourMinute(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+/**
+ * 我的与设置页面：
+ * 支持个人头像与昵称编辑、月度预算、自定义收支分类、周期自动记账（可选分类/编辑）、CSV 导入导出、深色模式与自定义每日提醒时间
  */
 export const ProfileScreen: React.FC = () => {
   const colors = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { user, setUser, clearSession, bumpDataVersion, dataVersion } =
     useAuthStore();
   const {
@@ -50,12 +70,9 @@ export const ProfileScreen: React.FC = () => {
     viewScope,
     apiBaseUrl,
     setApiBaseUrl,
-    appLockEnabled,
-    biometricEnabled,
-    configureAppLock,
-    setLocked,
     reminderEnabled,
     reminderHour,
+    reminderMinute,
     configureDailyReminder,
   } = useSettingsStore();
 
@@ -66,52 +83,74 @@ export const ProfileScreen: React.FC = () => {
   );
   const [recurringRules, setRecurringRules] = useState<RecurringRuleItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
-  const [accounts, setAccounts] = useState<AccountItem[]>([]);
 
-  // 各类轻量管理弹窗开关
+  // 预算弹窗
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [personalBudgetStr, setPersonalBudgetStr] = useState('');
   const [coupleBudgetStr, setCoupleBudgetStr] = useState('');
 
+  // 分类管理弹窗
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
   const [newCatIcon, setNewCatIcon] = useState('🛒');
 
+  // 周期自动记账弹窗（支持类型、分类、归属与编辑已有规则）
   const [recurringModalOpen, setRecurringModalOpen] = useState(false);
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [recName, setRecName] = useState('');
   const [recAmount, setRecAmount] = useState('');
+  const [recType, setRecType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
+  const [recCategoryId, setRecCategoryId] = useState('');
+  const [recOwnership, setRecOwnership] =
+    useState<TransactionOwnership>('PERSONAL');
   const [recFreq, setRecFreq] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>(
     'MONTHLY',
   );
 
-  const [lockModalOpen, setLockModalOpen] = useState(false);
-  const [pinDraft, setPinDraft] = useState('');
-  const [bioDraft, setBioDraft] = useState(biometricEnabled);
+  // 提醒时间自定义弹窗
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [draftHour, setDraftHour] = useState(reminderHour);
+  const [draftMinute, setDraftMinute] = useState(reminderMinute);
 
+  // 个人资料与服务器弹窗
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState(user?.nickname || '');
   const [serverUrlDraft, setServerUrlDraft] = useState(apiBaseUrl);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const [busyIo, setBusyIo] = useState(false);
 
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories],
+  );
+
+  const recFilteredCategories = useMemo(
+    () => categories.filter((c) => c.type === recType),
+    [categories, recType],
+  );
+
   const loadMeta = useCallback(async () => {
     try {
-      const [bgt, rec, cats, accs] = await Promise.all([
+      const [bgt, rec, cats] = await Promise.all([
         budgetsApi.getOverview(currentYm),
         recurringApi.list(),
         categoriesApi.list(),
-        accountsApi.list(),
       ]);
       setBudgetInfo(bgt);
       setRecurringRules(rec);
       setCategories(cats);
-      setAccounts(accs.accounts);
       setPersonalBudgetStr(String(bgt.personal.totalBudget || 0));
       if (bgt.couple) {
         setCoupleBudgetStr(String(bgt.couple.totalBudget || 0));
       }
+      setRecCategoryId((prev) => {
+        if (prev && cats.some((c) => c.id === prev)) return prev;
+        const firstExp = cats.find((c) => c.type === 'EXPENSE');
+        return firstExp?.id || '';
+      });
     } catch {
       // 统一请求层已提示
     }
@@ -120,6 +159,77 @@ export const ProfileScreen: React.FC = () => {
   useEffect(() => {
     loadMeta();
   }, [loadMeta, dataVersion]);
+
+  /**
+   * 拍摄或从相册选择正方形裁切头像并上传保存至个人资料
+   */
+  const handlePickAvatar = async (mode: 'camera' | 'library') => {
+    let picked: ImagePicker.ImagePickerResult;
+    if (mode === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        showToast('请授予相机权限以拍摄头像', 'error');
+        return;
+      }
+      picked = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.75,
+      });
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('请允许访问相册以选择头像', 'error');
+        return;
+      }
+      picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.75,
+      });
+    }
+
+    if (picked.canceled || !picked.assets?.[0]) {
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const asset = picked.assets[0];
+      const uploaded = await importExportApi.uploadImage(
+        asset.uri,
+        asset.fileName || `avatar_${Date.now()}.jpg`,
+      );
+      const updatedUser = await authApi.updateProfile({
+        avatarUrl: uploaded.url,
+      });
+      await setUser(updatedUser);
+      bumpDataVersion();
+      showToast('个人头像已更新', 'success');
+    } catch {
+      // 拦截器已提示错误
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  /**
+   * 弹出选择框让用户从相册选择或直接拍照更换头像
+   */
+  const promptChangeAvatar = () => {
+    if (uploadingAvatar) return;
+    if (Platform.OS === 'web') {
+      handlePickAvatar('library');
+      return;
+    }
+    Alert.alert('更换个人头像', '请选择头像图片来源', [
+      { text: '取消', style: 'cancel' },
+      { text: '拍照', onPress: () => handlePickAvatar('camera') },
+      { text: '从相册选择', onPress: () => handlePickAvatar('library') },
+    ]);
+  };
 
   /**
    * 保存个人月度预算及（已绑定伴侣时的）情侣共同月度预算
@@ -182,15 +292,30 @@ export const ProfileScreen: React.FC = () => {
         showToast('自定义分类已添加', 'success');
       }
       loadMeta();
+      bumpDataVersion();
     } catch {
       // 保留草稿
     }
   };
 
   /**
-   * 创建周期自动记账规则（如每月房租、会员扣费）
+   * 重置周期自动记账表单状态
    */
-  const handleCreateRecurring = async () => {
+  const resetRecurringForm = () => {
+    setEditingRuleId(null);
+    setRecName('');
+    setRecAmount('');
+    setRecType('EXPENSE');
+    setRecOwnership('PERSONAL');
+    setRecFreq('MONTHLY');
+    const firstExp = categories.find((c) => c.type === 'EXPENSE');
+    setRecCategoryId(firstExp?.id || '');
+  };
+
+  /**
+   * 创建或修改周期自动记账规则（严格使用用户所选收支类型与分类）
+   */
+  const handleSaveRecurring = async () => {
     if (!recName.trim()) {
       showToast('请输入周期记账名称', 'error');
       return;
@@ -200,27 +325,57 @@ export const ProfileScreen: React.FC = () => {
       showToast('请输入大于 0 的金额', 'error');
       return;
     }
-    const defaultCat = categories.find((c) => c.type === 'EXPENSE');
-    const defaultAcc = accounts[0];
-    if (!defaultCat || !defaultAcc) {
-      showToast('缺少默认分类或账户', 'error');
+    const chosenCatId = recCategoryId || recFilteredCategories[0]?.id;
+    if (!chosenCatId) {
+      showToast('请选择对应的收支分类', 'error');
       return;
     }
     try {
-      const next = await recurringApi.create({
-        name: recName,
-        type: 'EXPENSE',
-        amount: amt,
-        categoryId: defaultCat.id,
-        accountId: defaultAcc.id,
-        frequency: recFreq,
-      });
+      const next = editingRuleId
+        ? await recurringApi.update(editingRuleId, {
+            name: recName,
+            type: recType,
+            amount: amt,
+            categoryId: chosenCatId,
+            ownership: recOwnership,
+            frequency: recFreq,
+          })
+        : await recurringApi.create({
+            name: recName,
+            type: recType,
+            amount: amt,
+            categoryId: chosenCatId,
+            ownership: recOwnership,
+            frequency: recFreq,
+          });
       setRecurringRules(next);
-      setRecName('');
-      setRecAmount('');
-      showToast('周期自动记账规则已启用', 'success');
+      resetRecurringForm();
+      showToast(
+        editingRuleId ? '周期记账规则已更新' : '周期自动记账规则已启用',
+        'success',
+      );
     } catch {
       // 保留草稿
+    }
+  };
+
+  /**
+   * 保存自定义每日提醒时间；若提醒已开启则立即重新注册本地定时通知
+   */
+  const handleSaveReminderTime = async () => {
+    try {
+      await configureDailyReminder({
+        enabled: reminderEnabled,
+        hour: draftHour,
+        minute: draftMinute,
+      });
+      setReminderModalOpen(false);
+      showToast(
+        `提醒时间已设为每日 ${formatHourMinute(draftHour, draftMinute)}`,
+        'success',
+      );
+    } catch (err) {
+      showToast((err as Error).message, 'error');
     }
   };
 
@@ -278,7 +433,7 @@ export const ProfileScreen: React.FC = () => {
       if (canShare) {
         await Sharing.shareAsync(targetFile.uri, {
           mimeType: 'text/csv',
-          dialogTitle: '导出保存双人记账 CSV 报表',
+          dialogTitle: '导出保存拾光双记 CSV 报表',
         });
       } else {
         showToast(`账单已导出至缓存: ${targetFile.uri}`, 'success');
@@ -288,24 +443,6 @@ export const ProfileScreen: React.FC = () => {
     } finally {
       setBusyIo(false);
     }
-  };
-
-  /**
-   * 保存 4 位隐私锁密码及指纹/面容解锁配置
-   */
-  const handleSaveAppLock = async () => {
-    if (!/^\d{4}$/.test(pinDraft)) {
-      showToast('请输入 4 位纯数字安全密码', 'error');
-      return;
-    }
-    await configureAppLock({
-      enabled: true,
-      pinCode: pinDraft,
-      biometricEnabled: bioDraft,
-    });
-    setLockModalOpen(false);
-    setPinDraft('');
-    showToast('应用隐私安全锁已开启 🔒', 'success');
   };
 
   /**
@@ -321,6 +458,7 @@ export const ProfileScreen: React.FC = () => {
           nickname: nicknameDraft,
         });
         await setUser(updatedUser);
+        bumpDataVersion();
       }
       setProfileModalOpen(false);
       showToast('个人资料与连接设置已保存', 'success');
@@ -329,49 +467,94 @@ export const ProfileScreen: React.FC = () => {
     }
   };
 
+  const formattedReminderTime = formatHourMinute(reminderHour, reminderMinute);
+
   return (
     <SafeAreaView
       edges={['top']}
       style={[styles.safe, { backgroundColor: colors.background }]}
     >
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.body,
+          { paddingBottom: 96 + insets.bottom },
+        ]}
+      >
         <Text style={[styles.pageTitle, { color: colors.textPrimary }]}>
           我的与设置
         </Text>
 
-        {/* 个人信息卡片 */}
-        <Pressable
-          onPress={() => {
-            setNicknameDraft(user?.nickname || '');
-            setServerUrlDraft(apiBaseUrl);
-            setProfileModalOpen(true);
-          }}
+        {/* 个人信息卡片（点击头像可直接更换，点击右侧可编辑昵称与服务器地址） */}
+        <View
           style={[
             styles.card,
             styles.userRow,
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <View
-            style={[
-              styles.avatarCircle,
-              { backgroundColor: colors.primarySoft },
-            ]}
+          <Pressable
+            onPress={promptChangeAvatar}
+            style={styles.avatarTapWrap}
+            accessibilityRole="button"
+            accessibilityLabel="更换个人头像"
           >
-            <Text style={{ fontSize: 22 }}>😊</Text>
-          </View>
-          <View style={{ flex: 1 }}>
+            <UserAvatar
+              avatarUrl={user?.avatarUrl}
+              nickname={user?.nickname}
+              size={56}
+            />
+            <View
+              style={[
+                styles.avatarEditBadge,
+                {
+                  backgroundColor: colors.primary,
+                  borderColor: colors.surface,
+                },
+              ]}
+            >
+              {uploadingAvatar ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons name="camera" size={12} color="#FFFFFF" />
+              )}
+            </View>
+          </Pressable>
+
+          <Pressable
+            style={{ flex: 1 }}
+            onPress={() => {
+              setNicknameDraft(user?.nickname || '');
+              setServerUrlDraft(apiBaseUrl);
+              setProfileModalOpen(true);
+            }}
+          >
             <Text style={[styles.nickname, { color: colors.textPrimary }]}>
               {user?.nickname || '记账达人'}
             </Text>
-            <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+            <Text style={[styles.userMeta, { color: colors.textMuted }]}>
               账号: {user?.username} · 邀请码: {user?.inviteCode}
             </Text>
-          </View>
-          <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>
-            编辑 ›
-          </Text>
-        </Pressable>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              setNicknameDraft(user?.nickname || '');
+              setServerUrlDraft(apiBaseUrl);
+              setProfileModalOpen(true);
+            }}
+            style={styles.editTrigger}
+          >
+            <Text
+              style={{
+                fontSize: 13,
+                color: colors.primary,
+                fontWeight: '700',
+              }}
+            >
+              编辑 ›
+            </Text>
+          </Pressable>
+        </View>
 
         {/* 账务效率工具组 */}
         <View
@@ -389,9 +572,9 @@ export const ProfileScreen: React.FC = () => {
             style={styles.menuItem}
           >
             <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
-              🎯 月度预算设置（个人 / 情侣共同）
+              🎯 月度预算设置
             </Text>
-            <Text style={{ fontSize: 12, color: colors.textMuted }}>
+            <Text style={[styles.menuValue, { color: colors.textMuted }]}>
               个人 {formatMoney(budgetInfo?.personal.totalBudget || 0)} ›
             </Text>
           </Pressable>
@@ -403,19 +586,22 @@ export const ProfileScreen: React.FC = () => {
             <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
               🗂️ 自定义收支分类管理
             </Text>
-            <Text style={{ fontSize: 12, color: colors.textMuted }}>
+            <Text style={[styles.menuValue, { color: colors.textMuted }]}>
               共 {categories.length} 个分类 ›
             </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => setRecurringModalOpen(true)}
-            style={styles.menuItem}
+            onPress={() => {
+              resetRecurringForm();
+              setRecurringModalOpen(true);
+            }}
+            style={[styles.menuItem, styles.menuItemLast]}
           >
             <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
               ⏰ 周期自动记账（房租/会员/工资）
             </Text>
-            <Text style={{ fontSize: 12, color: colors.textMuted }}>
+            <Text style={[styles.menuValue, { color: colors.textMuted }]}>
               {recurringRules.length} 条规则 ›
             </Text>
           </Pressable>
@@ -445,7 +631,12 @@ export const ProfileScreen: React.FC = () => {
             <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
               📥 导入微信 / 支付宝 CSV 账单
             </Text>
-            <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>
+            <Text
+              style={[
+                styles.menuValue,
+                { color: colors.primary, fontWeight: '700' },
+              ]}
+            >
               选择文件 ›
             </Text>
           </Pressable>
@@ -453,18 +644,23 @@ export const ProfileScreen: React.FC = () => {
           <Pressable
             onPress={handleExportCsv}
             disabled={busyIo}
-            style={styles.menuItem}
+            style={[styles.menuItem, styles.menuItemLast]}
           >
             <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
               📤 导出本月账单为 Excel / CSV
             </Text>
-            <Text style={{ fontSize: 12, color: colors.income, fontWeight: '700' }}>
+            <Text
+              style={[
+                styles.menuValue,
+                { color: colors.income, fontWeight: '700' },
+              ]}
+            >
               立即导出 ›
             </Text>
           </Pressable>
         </View>
 
-        {/* 外观、提醒与隐私安全锁 */}
+        {/* 外观与记账提醒 */}
         <View
           style={[
             styles.card,
@@ -472,7 +668,7 @@ export const ProfileScreen: React.FC = () => {
           ]}
         >
           <Text style={[styles.groupTitle, { color: colors.textSecondary }]}>
-            外观、提醒与隐私保护
+            外观与记账提醒
           </Text>
 
           <View style={styles.menuItem}>
@@ -503,7 +699,7 @@ export const ProfileScreen: React.FC = () => {
                   >
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: '700',
                         color: active ? '#FFF' : colors.textSecondary,
                       }}
@@ -516,14 +712,40 @@ export const ProfileScreen: React.FC = () => {
             </View>
           </View>
 
-          <View style={styles.menuItem}>
-            <View>
+          <View style={[styles.menuItem, styles.menuItemLast]}>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
-                🔔 每日 21:00 记账温馨提醒
+                🔔 每日 {formattedReminderTime} 记账提醒
               </Text>
-              <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                定时发送本地通知防止漏记
+              <Text style={[styles.menuSub, { color: colors.textMuted }]}>
+                定时推送本地通知，防止遗漏日常花销
               </Text>
+              <Pressable
+                onPress={() => {
+                  setDraftHour(reminderHour);
+                  setDraftMinute(reminderMinute);
+                  setReminderModalOpen(true);
+                }}
+                style={[
+                  styles.timeEditChip,
+                  { backgroundColor: colors.primarySoft },
+                ]}
+              >
+                <Ionicons
+                  name="time-outline"
+                  size={14}
+                  color={colors.primary}
+                />
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: colors.primary,
+                  }}
+                >
+                  修改提醒时间（{formattedReminderTime}）
+                </Text>
+              </Pressable>
             </View>
             <Switch
               value={reminderEnabled}
@@ -532,10 +754,12 @@ export const ProfileScreen: React.FC = () => {
                   await configureDailyReminder({
                     enabled: val,
                     hour: reminderHour,
-                    minute: 0,
+                    minute: reminderMinute,
                   });
                   showToast(
-                    val ? '已开启每晚 21:00 记账提醒' : '已关闭每日记账提醒',
+                    val
+                      ? `已开启每日 ${formattedReminderTime} 记账提醒`
+                      : '已关闭每日记账提醒',
                     'success',
                   );
                 } catch (err) {
@@ -544,77 +768,6 @@ export const ProfileScreen: React.FC = () => {
               }}
               trackColor={{ true: colors.primary }}
             />
-          </View>
-
-          <View style={styles.menuItem}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
-                🔒 指纹 / 面容 / 密码隐私锁
-              </Text>
-              <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                启动或从后台切回时保护账本隐私
-              </Text>
-            </View>
-            {appLockEnabled ? (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable
-                  onPress={() => setLocked(true)}
-                  style={[
-                    styles.themeChip,
-                    { backgroundColor: colors.primarySoft },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: colors.primary,
-                      fontSize: 11,
-                      fontWeight: '700',
-                    }}
-                  >
-                    立即锁定
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => configureAppLock({ enabled: false })}
-                  style={[
-                    styles.themeChip,
-                    { backgroundColor: colors.expenseSoft },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: colors.expense,
-                      fontSize: 11,
-                      fontWeight: '700',
-                    }}
-                  >
-                    关闭
-                  </Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable
-                onPress={() => {
-                  setPinDraft('');
-                  setBioDraft(true);
-                  setLockModalOpen(true);
-                }}
-                style={[
-                  styles.themeChip,
-                  { backgroundColor: colors.primarySoft },
-                ]}
-              >
-                <Text
-                  style={{
-                    color: colors.primary,
-                    fontSize: 12,
-                    fontWeight: '700',
-                  }}
-                >
-                  开启安全锁
-                </Text>
-              </Pressable>
-            )}
           </View>
         </View>
 
@@ -634,7 +787,9 @@ export const ProfileScreen: React.FC = () => {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <Text style={{ color: colors.expense, fontWeight: '700', fontSize: 14 }}>
+          <Text
+            style={{ color: colors.expense, fontWeight: '700', fontSize: 15 }}
+          >
             退出当前账号
           </Text>
         </Pressable>
@@ -701,13 +856,17 @@ export const ProfileScreen: React.FC = () => {
                   { backgroundColor: colors.surfaceMuted },
                 ]}
               >
-                <Text style={{ color: colors.textSecondary }}>取消</Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 14 }}>
+                  取消
+                </Text>
               </Pressable>
               <Pressable
                 onPress={handleSaveBudgets}
                 style={[styles.halfBtn, { backgroundColor: colors.primary }]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>保存</Text>
+                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
+                  保存
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -728,7 +887,7 @@ export const ProfileScreen: React.FC = () => {
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                maxHeight: '80%',
+                maxHeight: '82%',
               },
             ]}
           >
@@ -753,7 +912,7 @@ export const ProfileScreen: React.FC = () => {
                   <Text
                     style={{
                       color: newCatType === tp ? '#FFF' : colors.textSecondary,
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: '700',
                     }}
                   >
@@ -770,7 +929,7 @@ export const ProfileScreen: React.FC = () => {
                 style={[
                   styles.input,
                   {
-                    width: 54,
+                    width: 56,
                     textAlign: 'center',
                     backgroundColor: colors.surfaceMuted,
                     color: colors.textPrimary,
@@ -798,18 +957,24 @@ export const ProfileScreen: React.FC = () => {
                   { backgroundColor: colors.primary },
                 ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>
+                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
                   {editingCatId ? '保存' : '添加'}
                 </Text>
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 260, marginVertical: 8 }}>
+            <ScrollView style={{ maxHeight: 280, marginVertical: 8 }}>
               {categories
                 .filter((c) => c.type === newCatType)
                 .map((c, idx, arr) => (
                   <View key={c.id} style={styles.listRow}>
-                    <Text style={{ color: colors.textPrimary, fontSize: 14, flex: 1 }}>
+                    <Text
+                      style={{
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        flex: 1,
+                      }}
+                    >
                       {c.icon} {c.name}
                     </Text>
                     <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -827,12 +992,18 @@ export const ProfileScreen: React.FC = () => {
                                 }),
                               ]);
                               loadMeta();
+                              bumpDataVersion();
                             } catch {
                               // 拦截器已提示
                             }
                           }}
                         >
-                          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                          <Text
+                            style={{
+                              color: colors.textSecondary,
+                              fontSize: 13,
+                            }}
+                          >
                             ↑上移
                           </Text>
                         </Pressable>
@@ -844,7 +1015,7 @@ export const ProfileScreen: React.FC = () => {
                           setNewCatName(c.name);
                         }}
                       >
-                        <Text style={{ color: colors.primary, fontSize: 12 }}>
+                        <Text style={{ color: colors.primary, fontSize: 13 }}>
                           重命名
                         </Text>
                       </Pressable>
@@ -853,12 +1024,13 @@ export const ProfileScreen: React.FC = () => {
                           try {
                             await categoriesApi.archive(c.id);
                             loadMeta();
+                            bumpDataVersion();
                           } catch {
                             // 拦截器已提示
                           }
                         }}
                       >
-                        <Text style={{ color: colors.expense, fontSize: 12 }}>
+                        <Text style={{ color: colors.expense, fontSize: 13 }}>
                           停用
                         </Text>
                       </Pressable>
@@ -874,7 +1046,13 @@ export const ProfileScreen: React.FC = () => {
                 { backgroundColor: colors.surfaceMuted },
               ]}
             >
-              <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
+              <Text
+                style={{
+                  color: colors.textPrimary,
+                  fontWeight: '700',
+                  fontSize: 14,
+                }}
+              >
                 完成
               </Text>
             </Pressable>
@@ -882,7 +1060,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* 周期自动记账弹窗 */}
+      {/* 周期自动记账弹窗（支持类型、分类、归属与编辑已有规则） */}
       <Modal
         visible={recurringModalOpen}
         transparent
@@ -896,14 +1074,55 @@ export const ProfileScreen: React.FC = () => {
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                maxHeight: '82%',
+                maxHeight: '86%',
               },
             ]}
           >
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-              周期自动记账管理
+              {editingRuleId ? '编辑周期记账规则' : '周期自动记账管理'}
             </Text>
-            <View style={styles.inlineRow}>
+
+            {/* 收支类型 + 周期频率 */}
+            <View style={[styles.inlineRow, { flexWrap: 'wrap' }]}>
+              {(
+                [
+                  { k: 'EXPENSE', l: '支出' },
+                  { k: 'INCOME', l: '收入' },
+                ] as const
+              ).map((tp) => (
+                <Pressable
+                  key={tp.k}
+                  onPress={() => {
+                    setRecType(tp.k);
+                    const first = categories.find((c) => c.type === tp.k);
+                    if (first) setRecCategoryId(first.id);
+                  }}
+                  style={[
+                    styles.themeChip,
+                    {
+                      backgroundColor:
+                        recType === tp.k
+                          ? tp.k === 'INCOME'
+                            ? colors.income
+                            : colors.primary
+                          : colors.surfaceMuted,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: recType === tp.k ? '#FFF' : colors.textSecondary,
+                      fontSize: 13,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {tp.l}
+                  </Text>
+                </Pressable>
+              ))}
+
+              <View style={{ width: 6 }} />
+
               {(
                 [
                   { k: 'MONTHLY', l: '每月' },
@@ -925,7 +1144,7 @@ export const ProfileScreen: React.FC = () => {
                   <Text
                     style={{
                       color: recFreq === f.k ? '#FFF' : colors.textSecondary,
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: '700',
                     }}
                   >
@@ -934,11 +1153,52 @@ export const ProfileScreen: React.FC = () => {
                 </Pressable>
               ))}
             </View>
+
+            {/* 分类选择横滑区：彻底解决房租被默认记入餐饮美食的问题 */}
+            <Text style={[styles.fieldHint, { color: colors.textSecondary }]}>
+              选择记账分类
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ marginBottom: 10 }}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {recFilteredCategories.map((cat) => {
+                const active = cat.id === recCategoryId;
+                return (
+                  <Pressable
+                    key={cat.id}
+                    onPress={() => setRecCategoryId(cat.id)}
+                    style={[
+                      styles.catPickChip,
+                      {
+                        backgroundColor: active
+                          ? colors.primarySoft
+                          : colors.surfaceMuted,
+                        borderColor: active ? colors.primary : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: active ? '700' : '500',
+                        color: active ? colors.primary : colors.textPrimary,
+                      }}
+                    >
+                      {cat.icon} {cat.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
             <View style={styles.inlineRow}>
               <TextInput
                 value={recName}
                 onChangeText={setRecName}
-                placeholder="名称（如房租）"
+                placeholder="名称（如房租、工资）"
                 placeholderTextColor={colors.textMuted}
                 style={[
                   styles.input,
@@ -958,80 +1218,110 @@ export const ProfileScreen: React.FC = () => {
                 style={[
                   styles.input,
                   {
-                    width: 84,
+                    width: 88,
                     backgroundColor: colors.surfaceMuted,
                     color: colors.textPrimary,
                   },
                 ]}
               />
               <Pressable
-                onPress={handleCreateRecurring}
+                onPress={handleSaveRecurring}
                 style={[
                   styles.addInlineBtn,
                   { backgroundColor: colors.primary },
                 ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>新增</Text>
+                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
+                  {editingRuleId ? '保存' : '新增'}
+                </Text>
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 240, marginVertical: 8 }}>
-              {recurringRules.map((rule) => (
-                <View key={rule.id} style={styles.listRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        color: colors.textPrimary,
-                        fontWeight: '700',
-                        fontSize: 13,
-                      }}
-                    >
-                      {rule.name} · {formatMoney(rule.amount)}
-                    </Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-                      下次执行: {rule.nextRunDate}
-                    </Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <Pressable
-                      onPress={async () => {
-                        try {
-                          const next = await recurringApi.runNow(rule.id);
-                          setRecurringRules(next);
-                          bumpDataVersion();
-                          showToast('已立即生成一笔周期账单', 'success');
-                        } catch {
-                          // 拦截器已提示
-                        }
-                      }}
-                    >
+            <ScrollView style={{ maxHeight: 220, marginVertical: 6 }}>
+              {recurringRules.map((rule) => {
+                const cat = categoryMap.get(rule.categoryId);
+                return (
+                  <View key={rule.id} style={styles.listRow}>
+                    <View style={{ flex: 1, marginRight: 8 }}>
                       <Text
                         style={{
-                          color: colors.income,
-                          fontSize: 12,
+                          color: colors.textPrimary,
                           fontWeight: '700',
+                          fontSize: 14,
                         }}
                       >
-                        记一笔
+                        {cat?.icon || '📝'} {rule.name} ·{' '}
+                        {formatMoney(rule.amount)}
                       </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={async () => {
-                        try {
-                          const next = await recurringApi.remove(rule.id);
-                          setRecurringRules(next);
-                        } catch {
-                          // 拦截器已提示
-                        }
-                      }}
-                    >
-                      <Text style={{ color: colors.expense, fontSize: 12 }}>
-                        删除
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                        分类：{cat?.name || '未匹配'} · 下次：{rule.nextRunDate}
                       </Text>
-                    </Pressable>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <Pressable
+                        onPress={() => {
+                          setEditingRuleId(rule.id);
+                          setRecName(rule.name);
+                          setRecAmount(String(rule.amount));
+                          setRecType(rule.type);
+                          setRecCategoryId(rule.categoryId);
+                          setRecOwnership(rule.ownership);
+                          setRecFreq(rule.frequency);
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.primary,
+                            fontSize: 13,
+                            fontWeight: '700',
+                          }}
+                        >
+                          编辑
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={async () => {
+                          try {
+                            const next = await recurringApi.runNow(rule.id);
+                            setRecurringRules(next);
+                            bumpDataVersion();
+                            showToast('已立即生成一笔周期账单', 'success');
+                          } catch {
+                            // 拦截器已提示
+                          }
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.income,
+                            fontSize: 13,
+                            fontWeight: '700',
+                          }}
+                        >
+                          记一笔
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={async () => {
+                          try {
+                            const next = await recurringApi.remove(rule.id);
+                            setRecurringRules(next);
+                            if (editingRuleId === rule.id) {
+                              resetRecurringForm();
+                            }
+                          } catch {
+                            // 拦截器已提示
+                          }
+                        }}
+                      >
+                        <Text style={{ color: colors.expense, fontSize: 13 }}>
+                          删除
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </ScrollView>
 
             <Pressable
@@ -1041,7 +1331,13 @@ export const ProfileScreen: React.FC = () => {
                 { backgroundColor: colors.surfaceMuted },
               ]}
             >
-              <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
+              <Text
+                style={{
+                  color: colors.textPrimary,
+                  fontWeight: '700',
+                  fontSize: 14,
+                }}
+              >
                 关闭
               </Text>
             </Pressable>
@@ -1049,12 +1345,12 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* 开启隐私锁设置弹窗 */}
+      {/* 自定义每日提醒时间弹窗 */}
       <Modal
-        visible={lockModalOpen}
+        visible={reminderModalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setLockModalOpen(false)}
+        onRequestClose={() => setReminderModalOpen(false)}
       >
         <View style={styles.modalBackdrop}>
           <View
@@ -1064,49 +1360,162 @@ export const ProfileScreen: React.FC = () => {
             ]}
           >
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-              设置应用隐私锁
+              设置每日记账提醒时间
             </Text>
-            <TextInput
-              value={pinDraft}
-              onChangeText={setPinDraft}
-              keyboardType="number-pad"
-              maxLength={4}
-              secureTextEntry
-              placeholder="设置 4 位纯数字解锁密码"
-              placeholderTextColor={colors.textMuted}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.surfaceMuted,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-            <View style={[styles.rowBetween, { marginBottom: 14 }]}>
-              <Text style={{ color: colors.textPrimary, fontSize: 13 }}>
-                同时允许指纹 / FaceID 解锁
-              </Text>
-              <Switch
-                value={bioDraft}
-                onValueChange={setBioDraft}
-                trackColor={{ true: colors.primary }}
-              />
+
+            <View style={styles.quickTimeRow}>
+              {QUICK_REMINDER_TIMES.map((opt) => {
+                const active =
+                  draftHour === opt.hour && draftMinute === opt.minute;
+                return (
+                  <Pressable
+                    key={opt.label}
+                    onPress={() => {
+                      setDraftHour(opt.hour);
+                      setDraftMinute(opt.minute);
+                    }}
+                    style={[
+                      styles.quickTimeChip,
+                      {
+                        backgroundColor: active
+                          ? colors.primary
+                          : colors.surfaceMuted,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: '700',
+                        color: active ? '#FFFFFF' : colors.textSecondary,
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
+
+            <View style={styles.stepperRow}>
+              <View style={styles.stepperCol}>
+                <Text style={[styles.fieldHint, { color: colors.textMuted }]}>
+                  小时
+                </Text>
+                <View style={styles.stepperCtrl}>
+                  <Pressable
+                    onPress={() => setDraftHour((h) => (h + 23) % 24)}
+                    style={[
+                      styles.stepBtn,
+                      { backgroundColor: colors.surfaceMuted },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        fontWeight: '700',
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      −
+                    </Text>
+                  </Pressable>
+                  <Text
+                    style={[styles.stepVal, { color: colors.textPrimary }]}
+                  >
+                    {String(draftHour).padStart(2, '0')}
+                  </Text>
+                  <Pressable
+                    onPress={() => setDraftHour((h) => (h + 1) % 24)}
+                    style={[
+                      styles.stepBtn,
+                      { backgroundColor: colors.surfaceMuted },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        fontWeight: '700',
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      +
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <Text style={[styles.colonText, { color: colors.textMuted }]}>
+                :
+              </Text>
+
+              <View style={styles.stepperCol}>
+                <Text style={[styles.fieldHint, { color: colors.textMuted }]}>
+                  分钟
+                </Text>
+                <View style={styles.stepperCtrl}>
+                  <Pressable
+                    onPress={() => setDraftMinute((m) => (m + 55) % 60)}
+                    style={[
+                      styles.stepBtn,
+                      { backgroundColor: colors.surfaceMuted },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        fontWeight: '700',
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      −
+                    </Text>
+                  </Pressable>
+                  <Text
+                    style={[styles.stepVal, { color: colors.textPrimary }]}
+                  >
+                    {String(draftMinute).padStart(2, '0')}
+                  </Text>
+                  <Pressable
+                    onPress={() => setDraftMinute((m) => (m + 5) % 60)}
+                    style={[
+                      styles.stepBtn,
+                      { backgroundColor: colors.surfaceMuted },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 18,
+                        fontWeight: '700',
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      +
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
             <View style={styles.modalBtns}>
               <Pressable
-                onPress={() => setLockModalOpen(false)}
+                onPress={() => setReminderModalOpen(false)}
                 style={[
                   styles.halfBtn,
                   { backgroundColor: colors.surfaceMuted },
                 ]}
               >
-                <Text style={{ color: colors.textSecondary }}>取消</Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 14 }}>
+                  取消
+                </Text>
               </Pressable>
               <Pressable
-                onPress={handleSaveAppLock}
+                onPress={handleSaveReminderTime}
                 style={[styles.halfBtn, { backgroundColor: colors.primary }]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>启用</Text>
+                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
+                  保存时间
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -1130,6 +1539,31 @@ export const ProfileScreen: React.FC = () => {
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
               修改资料与服务器配置
             </Text>
+
+            <View style={styles.modalAvatarCenter}>
+              <Pressable onPress={promptChangeAvatar} style={styles.avatarTapWrap}>
+                <UserAvatar
+                  avatarUrl={user?.avatarUrl}
+                  nickname={user?.nickname}
+                  size={68}
+                />
+                <View
+                  style={[
+                    styles.avatarEditBadge,
+                    {
+                      backgroundColor: colors.primary,
+                      borderColor: colors.surface,
+                    },
+                  ]}
+                >
+                  <Ionicons name="camera" size={13} color="#FFFFFF" />
+                </View>
+              </Pressable>
+              <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 6 }}>
+                点击头像可拍照或从相册更换
+              </Text>
+            </View>
+
             <Text style={[styles.fieldHint, { color: colors.textSecondary }]}>
               我的显示昵称
             </Text>
@@ -1167,13 +1601,17 @@ export const ProfileScreen: React.FC = () => {
                   { backgroundColor: colors.surfaceMuted },
                 ]}
               >
-                <Text style={{ color: colors.textSecondary }}>取消</Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 14 }}>
+                  取消
+                </Text>
               </Pressable>
               <Pressable
                 onPress={handleSaveProfileAndServer}
                 style={[styles.halfBtn, { backgroundColor: colors.primary }]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>保存</Text>
+                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
+                  保存
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -1185,37 +1623,52 @@ export const ProfileScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  body: { paddingHorizontal: 16, paddingBottom: 96 },
+  body: { paddingHorizontal: 16 },
   pageTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     marginTop: 8,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   card: {
     borderRadius: 18,
     borderWidth: 1,
-    padding: 15,
+    padding: 16,
     marginBottom: 12,
   },
   userRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  avatarCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  avatarTapWrap: {
+    position: 'relative',
+    marginRight: 14,
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
   nickname: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
   },
+  userMeta: {
+    fontSize: 13,
+    marginTop: 4,
+  },
+  editTrigger: {
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+  },
   groupTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     marginBottom: 6,
   },
@@ -1228,13 +1681,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(150,150,150,0.18)',
   },
+  menuItemLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 4,
+  },
   menuLabel: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
+  },
+  menuValue: {
+    fontSize: 13,
+  },
+  menuSub: {
+    fontSize: 12,
+    marginTop: 3,
+  },
+  timeEditChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginTop: 8,
   },
   themeCapsules: {
     flexDirection: 'row',
@@ -1242,11 +1716,17 @@ const styles = StyleSheet.create({
   },
   themeChip: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 8,
   },
+  catPickChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
   logoutBtn: {
-    height: 46,
+    height: 48,
     borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
@@ -1260,64 +1740,116 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   modalCard: {
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
     padding: 18,
   },
   modalTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '800',
-    marginBottom: 12,
+    marginBottom: 14,
+  },
+  modalAvatarCenter: {
+    alignItems: 'center',
+    marginBottom: 14,
   },
   fieldHint: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
     marginBottom: 6,
   },
   input: {
-    height: 40,
+    height: 42,
     borderRadius: 10,
     paddingHorizontal: 12,
-    fontSize: 13,
+    fontSize: 14,
     marginBottom: 10,
   },
   modalBtns: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 4,
+    marginTop: 6,
   },
   halfBtn: {
     flex: 1,
-    height: 42,
-    borderRadius: 10,
+    height: 44,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   inlineRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 6,
+    marginBottom: 8,
+    alignItems: 'center',
   },
   addInlineBtn: {
-    height: 40,
+    height: 42,
     paddingHorizontal: 14,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 10,
   },
   listRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(150,150,150,0.2)',
   },
   fullCloseBtn: {
-    height: 40,
-    borderRadius: 10,
+    height: 44,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 6,
+  },
+  quickTimeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  quickTimeChip: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    marginBottom: 16,
+  },
+  stepperCol: {
+    alignItems: 'center',
+  },
+  stepperCtrl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  stepBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepVal: {
+    fontSize: 22,
+    fontWeight: '800',
+    minWidth: 32,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  colonText: {
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 22,
   },
 });

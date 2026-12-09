@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "双人记账",
+    "name": "拾光双记",
     "slug": "couple-ledger",
     "scheme": "coupleledger",
     "version": "1.0.0",
@@ -11,9 +11,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.coupleledger.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "用于扫描伴侣绑定二维码及拍摄账单小票凭证",
-        "NSPhotoLibraryUsageDescription": "用于选择相册中的账单小票凭证照片",
-        "NSFaceIDUsageDescription": "用于解锁双人记账隐私保护锁",
+        "NSCameraUsageDescription": "用于拍摄个人头像及扫描伴侣绑定二维码",
+        "NSPhotoLibraryUsageDescription": "用于从相册选择个人头像照片",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         }
@@ -22,15 +21,13 @@
     "android": {
       "package": "com.coupleledger.app",
       "adaptiveIcon": {
-        "backgroundColor": "#FFF5F2",
+        "backgroundColor": "#FF6B4A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
         "CAMERA",
-        "USE_BIOMETRIC",
-        "USE_FINGERPRINT",
         "VIBRATE",
         "RECEIVE_BOOT_COMPLETED"
       ],
@@ -40,16 +37,10 @@
       "./plugins/withCleartextTraffic.js",
       "expo-secure-store",
       [
-        "expo-local-authentication",
-        {
-          "faceIDPermission": "允许使用 Face ID 解锁双人记账隐私锁"
-        }
-      ],
-      [
         "expo-image-picker",
         {
-          "photosPermission": "允许访问相册以添加账单小票图片",
-          "cameraPermission": "允许使用相机拍摄账单小票凭证"
+          "photosPermission": "允许访问相册以设置个人头像",
+          "cameraPermission": "允许使用相机拍摄个人头像"
         }
       ],
       [

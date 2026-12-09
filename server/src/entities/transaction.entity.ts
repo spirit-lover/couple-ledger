@@ -8,12 +8,12 @@ import {
 } from 'typeorm';
 import { decimalTransformer } from '../common/utils/transformers';
 
-export type TransactionType = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'REFUND';
+export type TransactionType = 'EXPENSE' | 'INCOME' | 'REFUND';
 export type TransactionOwnership = 'PERSONAL' | 'SHARED';
 export type ExternalBillSource = 'WECHAT' | 'ALIPAY' | 'RECURRING';
 
 /**
- * 账单核心流水实体：涵盖收支、账户互转、关联退款、个人/共同归属、AA垫付份额、惊喜私密隔离及第三方导入单号
+ * 账单核心流水实体：涵盖收支、关联退款、个人/共同归属、AA垫付份额、惊喜私密隔离及第三方导入单号
  */
 @Entity('transactions')
 @Index(['userId', 'occurredAt'])
@@ -41,12 +41,6 @@ export class TransactionEntity {
 
   @Column({ name: 'category_id', type: 'bigint', unsigned: true, nullable: true })
   categoryId: string | null;
-
-  @Column({ name: 'account_id', type: 'bigint', unsigned: true })
-  accountId: string;
-
-  @Column({ name: 'target_account_id', type: 'bigint', unsigned: true, nullable: true })
-  targetAccountId: string | null;
 
   @Column({ name: 'related_transaction_id', type: 'bigint', unsigned: true, nullable: true })
   relatedTransactionId: string | null;
@@ -92,9 +86,6 @@ export class TransactionEntity {
 
   @Column({ type: 'simple-json', nullable: true })
   tags: string[] | null;
-
-  @Column({ type: 'simple-json', nullable: true })
-  images: string[] | null;
 
   @Column({ name: 'external_source', type: 'varchar', length: 20, nullable: true })
   externalSource: ExternalBillSource | null;

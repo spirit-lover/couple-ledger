@@ -18,7 +18,7 @@ import {
 export type ViewScope = 'mine' | 'partner' | 'all';
 
 export class CreateTransactionDto {
-  @IsIn(['EXPENSE', 'INCOME', 'TRANSFER', 'REFUND'], {
+  @IsIn(['EXPENSE', 'INCOME', 'REFUND'], {
     message: '不支持的记账类型',
   })
   type: TransactionType;
@@ -31,14 +31,6 @@ export class CreateTransactionDto {
   @IsOptional()
   @IsString({ message: '分类 ID 格式不正确' })
   categoryId?: string | null;
-
-  @IsString({ message: '请选择资金账户' })
-  @IsNotEmpty({ message: '资金账户不能为空' })
-  accountId: string;
-
-  @IsOptional()
-  @IsString({ message: '转入目标账户 ID 格式不正确' })
-  targetAccountId?: string | null;
 
   @IsOptional()
   @IsString({ message: '关联原账单 ID 格式不正确' })
@@ -74,15 +66,11 @@ export class CreateTransactionDto {
   @IsOptional()
   @IsArray()
   tags?: string[];
-
-  @IsOptional()
-  @IsArray()
-  images?: string[];
 }
 
 export class UpdateTransactionDto {
   @IsOptional()
-  @IsIn(['EXPENSE', 'INCOME', 'TRANSFER', 'REFUND'])
+  @IsIn(['EXPENSE', 'INCOME', 'REFUND'])
   type?: TransactionType;
 
   @IsOptional()
@@ -94,14 +82,6 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsString()
   categoryId?: string | null;
-
-  @IsOptional()
-  @IsString()
-  accountId?: string;
-
-  @IsOptional()
-  @IsString()
-  targetAccountId?: string | null;
 
   @IsOptional()
   @IsIn(['PERSONAL', 'SHARED'])
@@ -133,10 +113,6 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsArray()
   tags?: string[];
-
-  @IsOptional()
-  @IsArray()
-  images?: string[];
 }
 
 export class QueryTransactionsDto {
@@ -157,16 +133,12 @@ export class QueryTransactionsDto {
   endDate?: string;
 
   @IsOptional()
-  @IsIn(['EXPENSE', 'INCOME', 'TRANSFER', 'REFUND'])
+  @IsIn(['EXPENSE', 'INCOME', 'REFUND'])
   type?: TransactionType;
 
   @IsOptional()
   @IsString()
   categoryId?: string;
-
-  @IsOptional()
-  @IsString()
-  accountId?: string;
 
   @IsOptional()
   @IsIn(['PERSONAL', 'SHARED'])

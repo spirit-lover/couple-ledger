@@ -22,9 +22,7 @@ import {
   AuthUserPayload,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
-import { fromCents, toCents } from '../../common/utils/transformers';
 import {
-  AccountEntity,
   CategoryEntity,
   ExternalBillSource,
   TransactionEntity,
@@ -62,8 +60,6 @@ export class ImportExportService {
     private readonly coupleContext: CoupleContextService,
     @InjectRepository(TransactionEntity)
     private readonly txRepo: Repository<TransactionEntity>,
-    @InjectRepository(AccountEntity)
-    private readonly accountRepo: Repository<AccountEntity>,
     @InjectRepository(CategoryEntity)
     private readonly categoryRepo: Repository<CategoryEntity>,
   ) {}
@@ -230,8 +226,20 @@ export class ImportExportService {
               targetNamePart: '交通',
             },
             {
-              keywords: ['房租', '水费', '电费', '燃气', '物业', '宽带'],
-              targetNamePart: '居住',
+              keywords: ['房租', '住宿', '租房', '民宿'],
+              targetNamePart: '房租',
+            },
+            {
+              keywords: ['水费', '电费', '燃气', '物业'],
+              targetNamePart: '水电',
+            },
+            {
+              keywords: ['话费', '宽带', '流量', '移动', '联通', '电信'],
+              targetNamePart: '通讯',
+            },
+            {
+              keywords: ['买菜', '叮咚', '盒马', '生鲜', '蔬果', '朴朴'],
+              targetNamePart: '买菜',
             },
             {
               keywords: ['药', '医院', '门诊', '体检'],
@@ -267,7 +275,7 @@ export class ImportExportService {
   }
 
   /**
-   * 批量导入微信/支付宝 CSV 账单，按交易单号幂等防重并同步扣减/增加对应账户余额
+   * 批量导入微信/支付宝 CSV 账单，按交易单号幂等防重
    */
   async importCsv(userId: string, fileBuffer: Buffer) {
     const parsedRows = this.parseWechatOrAlipayCsv(fileBuffer);
@@ -281,26 +289,11 @@ export class ImportExportService {
     }
 
     const { coupleSpace } = await this.coupleContext.getContext(userId);
-    const [accounts, categories] = await Promise.all([
-      this.accountRepo.find({
-        where: { userId: String(userId), isArchived: false },
-        order: { sortOrder: 'ASC', id: 'ASC' },
-      }),
-      this.categoryRepo.find({
-        where: { userId: String(userId), isArchived: false },
-      }),
-    ]);
-
-    if (accounts.length === 0) {
-      throw new BadRequestException('请先创建至少一个资金账户后再导入');
-    }
+    const categories = await this.categoryRepo.find({
+      where: { userId: String(userId), isArchived: false },
+    });
 
     const source = parsedRows[0].source;
-    const matchedAccount =
-      accounts.find((a) =>
-        source === 'WECHAT' ? a.type === 'WECHAT' : a.type === 'ALIPAY',
-      ) || accounts[0];
-
     const tradeNos = parsedRows.map((r) => r.tradeNo).filter(Boolean);
     const existingTxs = tradeNos.length
       ? await this.txRepo.find({
@@ -320,10 +313,7 @@ export class ImportExportService {
 
     if (toInsert.length > 0) {
       await this.dataSource.transaction(async (manager) => {
-        let netDeltaCents = 0;
         const entities = toInsert.map((row) => {
-          const cents = toCents(row.amount);
-          netDeltaCents += row.type === 'INCOME' ? cents : -cents;
           const noteParts = [row.counterparty, row.goods]
             .map((s) => s.trim())
             .filter(Boolean);
@@ -334,8 +324,6 @@ export class ImportExportService {
             type: row.type,
             amount: row.amount,
             categoryId: this.matchCategoryId(row, categories),
-            accountId: String(matchedAccount.id),
-            targetAccountId: null,
             relatedTransactionId: null,
             refundedAmount: 0,
             ownership: 'PERSONAL',
@@ -346,24 +334,12 @@ export class ImportExportService {
             occurredAt: row.occurredAt,
             note: noteParts.join(' - ').slice(0, 480),
             tags: [source === 'WECHAT' ? '微信导入' : '支付宝导入'],
-            images: [],
             externalSource: source,
             externalTradeNo: row.tradeNo,
           });
         });
 
         await manager.save(TransactionEntity, entities);
-
-        const lockedAcc = await manager.findOne(AccountEntity, {
-          where: { id: String(matchedAccount.id) },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (lockedAcc) {
-          lockedAcc.balance = fromCents(
-            toCents(lockedAcc.balance) + netDeltaCents,
-          );
-          await manager.save(AccountEntity, lockedAcc);
-        }
       });
     }
 
@@ -392,7 +368,6 @@ export class ImportExportService {
     const typeLabelMap: Record<string, string> = {
       EXPENSE: '支出',
       INCOME: '收入',
-      TRANSFER: '转账',
       REFUND: '退款',
     };
 
@@ -402,7 +377,6 @@ export class ImportExportService {
       '类型',
       '分类',
       '金额(元)',
-      '资金账户',
       '消费归属',
       '是否私密',
       '备注',
@@ -412,18 +386,13 @@ export class ImportExportService {
     const rows = items.map((item) => {
       const dt = new Date(item.occurredAt);
       const timeStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-      const accountDesc =
-        item.type === 'TRANSFER' && item.targetAccount
-          ? `${item.account?.name || ''} -> ${item.targetAccount.name}`
-          : item.account?.name || '';
 
       return [
         timeStr,
         item.recorder.nickname,
         typeLabelMap[item.type] || item.type,
-        item.category?.name || (item.type === 'TRANSFER' ? '账户互转' : ''),
+        item.category?.name || '',
         item.amount.toFixed(2),
-        accountDesc,
         item.ownership === 'SHARED' ? '共同消费' : '个人消费',
         item.isPrivate ? '是' : '否',
         item.note,
@@ -524,7 +493,6 @@ export class ImportExportController {
     TransactionsModule,
     TypeOrmModule.forFeature([
       TransactionEntity,
-      AccountEntity,
       CategoryEntity,
     ]),
   ],

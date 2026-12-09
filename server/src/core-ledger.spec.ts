@@ -21,7 +21,7 @@ describe('Couple Ledger Backend Core Engine', () => {
     });
   });
 
-  describe('2. 资金账户余额与退款原子联动', () => {
+  describe('2. 关联退款原子冲抵与上限拦截', () => {
     const createMockManager = (initialStore: Record<string, any>) => {
       return {
         findOne: jest.fn(async (_Entity: any, opts: any) => {
@@ -40,79 +40,9 @@ describe('Couple Ledger Backend Core Engine', () => {
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
     );
 
-    it('支出、收入、转账与回滚应当严格保持资金账户零漂移', async () => {
-      const accA = { id: '101', userId: '1', balance: 500 };
-      const accB = { id: '102', userId: '1', balance: 100 };
-      const manager = createMockManager({ '101': accA, '102': accB });
-
-      // 1. 支出 88.65 元
-      await service.applyBalanceAndRefundEffect(
-        manager,
-        {
-          userId: '1',
-          type: 'EXPENSE',
-          amount: 88.65,
-          accountId: '101',
-          targetAccountId: null,
-          relatedTransactionId: null,
-        },
-        1,
-      );
-      expect(accA.balance).toBe(411.35);
-
-      // 2. 收入 100.05 元
-      await service.applyBalanceAndRefundEffect(
-        manager,
-        {
-          userId: '1',
-          type: 'INCOME',
-          amount: 100.05,
-          accountId: '101',
-          targetAccountId: null,
-          relatedTransactionId: null,
-        },
-        1,
-      );
-      expect(accA.balance).toBe(511.4);
-
-      // 3. 从 101 转账 200 元至 102
-      await service.applyBalanceAndRefundEffect(
-        manager,
-        {
-          userId: '1',
-          type: 'TRANSFER',
-          amount: 200,
-          accountId: '101',
-          targetAccountId: '102',
-          relatedTransactionId: null,
-        },
-        1,
-      );
-      expect(accA.balance).toBe(311.4);
-      expect(accB.balance).toBe(300);
-
-      // 4. 删除转账回滚
-      await service.applyBalanceAndRefundEffect(
-        manager,
-        {
-          userId: '1',
-          type: 'TRANSFER',
-          amount: 200,
-          accountId: '101',
-          targetAccountId: '102',
-          relatedTransactionId: null,
-        },
-        -1,
-      );
-      expect(accA.balance).toBe(511.4);
-      expect(accB.balance).toBe(100);
-    });
-
-    it('关联退款应当退回账户余额并拦截超过原支出的超额退款', async () => {
-      const accA = { id: '101', userId: '1', balance: 100 };
+    it('关联退款应当累计冲抵原支出已退金额并拦截超过原支出的超额退款', async () => {
       const originExpense = {
         id: '9001',
         userId: '1',
@@ -120,37 +50,45 @@ describe('Couple Ledger Backend Core Engine', () => {
         amount: 60,
         refundedAmount: 20,
       };
-      const manager = createMockManager({ '101': accA, '9001': originExpense });
+      const manager = createMockManager({ '9001': originExpense });
 
-      await service.applyBalanceAndRefundEffect(
+      await service.applyRefundEffect(
         manager,
         {
           userId: '1',
           type: 'REFUND',
           amount: 30,
-          accountId: '101',
-          targetAccountId: null,
           relatedTransactionId: '9001',
         },
         1,
       );
-      expect(accA.balance).toBe(130);
       expect(originExpense.refundedAmount).toBe(50);
 
       await expect(
-        service.applyBalanceAndRefundEffect(
+        service.applyRefundEffect(
           manager,
           {
             userId: '1',
             type: 'REFUND',
             amount: 15,
-            accountId: '101',
-            targetAccountId: null,
             relatedTransactionId: '9001',
           },
           1,
         ),
       ).rejects.toThrow('累计退款金额不能超过原支出账单总额');
+
+      // 回滚退款后应当准确恢复已退金额
+      await service.applyRefundEffect(
+        manager,
+        {
+          userId: '1',
+          type: 'REFUND',
+          amount: 30,
+          relatedTransactionId: '9001',
+        },
+        -1,
+      );
+      expect(originExpense.refundedAmount).toBe(20);
     });
   });
 
@@ -287,7 +225,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         {} as any,
         coupleContext as any,
         txRepo as any,
-        emptyRepo as any,
         emptyRepo as any,
         emptyRepo as any,
         emptyRepo as any,
@@ -446,7 +383,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         {} as any,
         {} as any,
         {} as any,
-        {} as any,
       );
       const rawAlipayCsv = [
         '支付宝交易记录明细查询',
@@ -477,14 +413,7 @@ describe('Couple Ledger Backend Core Engine', () => {
       });
     });
 
-    it('导入微信支付 CSV 时应当按 externalTradeNo 幂等过滤已存在单号并准确更新微信账户余额', async () => {
-      const wechatAccount = {
-        id: '501',
-        userId: '1',
-        type: 'WECHAT',
-        balance: 200,
-        isArchived: false,
-      };
+    it('导入微信支付 CSV 时应当按 externalTradeNo 幂等过滤已存在单号并准确落库新账单', async () => {
       const savedTransactions: any[] = [];
 
       const dataSource = {
@@ -497,7 +426,6 @@ describe('Couple Ledger Backend Core Engine', () => {
               }
               return target;
             },
-            findOne: async () => wechatAccount,
           };
           return cb(manager);
         }),
@@ -509,9 +437,6 @@ describe('Couple Ledger Backend Core Engine', () => {
       const txRepo = {
         // 模拟单号 WX_001 已经在库里存在，验证幂等跳过
         find: jest.fn(async () => [{ externalTradeNo: 'WX_001' }]),
-      };
-      const accountRepo = {
-        find: jest.fn(async () => [wechatAccount]),
       };
       const categoryRepo = {
         find: jest.fn(async () => [
@@ -525,7 +450,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         {} as any,
         coupleContext as any,
         txRepo as any,
-        accountRepo as any,
         categoryRepo as any,
       );
 
@@ -550,8 +474,10 @@ describe('Couple Ledger Backend Core Engine', () => {
         skippedDuplicateCount: 1,
       });
       expect(savedTransactions).toHaveLength(2);
-      // 原余额 200 - 138 + 52 = 114 元（已去重的 18.50 元不重复扣款）
-      expect(wechatAccount.balance).toBe(114);
+      expect(savedTransactions.map((t) => t.externalTradeNo)).toEqual([
+        'WX_002',
+        'WX_003',
+      ]);
     });
   });
 });

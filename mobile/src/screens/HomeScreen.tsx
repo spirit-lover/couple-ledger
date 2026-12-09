@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { budgetsApi, categoriesApi, transactionsApi } from '../api/services';
 import { CalendarGrid } from '../components/CalendarGrid';
 import { ScopeSwitcher } from '../components/ScopeSwitcher';
@@ -48,6 +48,7 @@ interface DayGroupItem {
  */
 export const HomeScreen: React.FC = () => {
   const colors = useAppTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const viewScope = useSettingsStore((s) => s.viewScope);
   const dataVersion = useAuthStore((s) => s.dataVersion);
@@ -194,7 +195,10 @@ export const HomeScreen: React.FC = () => {
       <FlatList
         data={groupedDays}
         keyExtractor={(g) => g.dateKey}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: 96 + insets.bottom },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={loading}
@@ -461,7 +465,7 @@ export const HomeScreen: React.FC = () => {
                 <Text
                   style={[styles.bindTipDesc, { color: colors.textSecondary }]}
                 >
-                  点击前往「情侣与资产」输入对方邀请码或扫码绑定，即可实时互相查看账单～
+                  点击前往「情侣空间」输入对方邀请码或扫码绑定，即可实时互相查看账单～
                 </Text>
               </Pressable>
             ) : null}
@@ -521,7 +525,11 @@ export const HomeScreen: React.FC = () => {
           <View
             style={[
               styles.drawerCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                paddingBottom: Math.max(insets.bottom, 16) + 12,
+              },
             ]}
           >
             <View style={styles.drawerHeader}>
@@ -756,7 +764,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   modeBtnText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   scopeBox: {
@@ -791,7 +799,7 @@ const styles = StyleSheet.create({
   },
   heroSharedText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   heroFooter: {
@@ -817,7 +825,7 @@ const styles = StyleSheet.create({
   },
   budgetLabelText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
   },
   budgetTrack: {
@@ -846,7 +854,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 14,
     paddingVertical: 0,
   },
   chipBtn: {
@@ -882,11 +890,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   dayTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
   daySum: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   emptyBox: {
@@ -899,12 +907,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
-    marginBottom: 4,
+    marginBottom: 6,
   },
   emptySub: {
-    fontSize: 12,
+    fontSize: 13,
   },
   drawerBackdrop: {
     flex: 1,
@@ -928,7 +936,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   drawerLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     marginTop: 8,
     marginBottom: 8,

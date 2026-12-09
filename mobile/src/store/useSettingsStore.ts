@@ -9,9 +9,6 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 const STORAGE_KEYS = {
   API_BASE_URL: 'cl_api_base_url',
   THEME_MODE: 'cl_theme_mode',
-  APP_LOCK_ENABLED: 'cl_app_lock_enabled',
-  APP_LOCK_PIN: 'cl_app_lock_pin',
-  BIOMETRIC_ENABLED: 'cl_biometric_enabled',
   REMINDER_ENABLED: 'cl_reminder_enabled',
   REMINDER_TIME: 'cl_reminder_time',
 };
@@ -27,10 +24,6 @@ interface SettingsState {
   apiBaseUrl: string;
   themeMode: ThemeMode;
   viewScope: ViewScope;
-  appLockEnabled: boolean;
-  pinCode: string;
-  biometricEnabled: boolean;
-  isLocked: boolean;
   reminderEnabled: boolean;
   reminderHour: number;
   reminderMinute: number;
@@ -38,12 +31,6 @@ interface SettingsState {
   setApiBaseUrl: (url: string) => Promise<void>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
   setViewScope: (scope: ViewScope) => void;
-  configureAppLock: (params: {
-    enabled: boolean;
-    pinCode?: string;
-    biometricEnabled?: boolean;
-  }) => Promise<void>;
-  setLocked: (locked: boolean) => void;
   configureDailyReminder: (params: {
     enabled: boolean;
     hour: number;
@@ -85,36 +72,21 @@ async function safeSetItem(key: string, value: string): Promise<void> {
 }
 
 /**
- * 全局偏好与安全设置仓库：管理 API 服务器地址、深色模式、三视角状态、每日提醒及指纹/PIN 隐私锁
+ * 全局偏好设置仓库：管理 API 服务器地址、深色模式、三视角状态与每日记账提醒
  */
-export const useSettingsStore = create<SettingsState>((set, get) => ({
+export const useSettingsStore = create<SettingsState>((set) => ({
   hydrated: false,
   apiBaseUrl: DEFAULT_API_URL,
   themeMode: 'system',
   viewScope: 'all',
-  appLockEnabled: false,
-  pinCode: '',
-  biometricEnabled: true,
-  isLocked: false,
   reminderEnabled: false,
   reminderHour: 21,
   reminderMinute: 0,
 
   hydrateSettings: async () => {
-    const [
-      savedUrl,
-      savedTheme,
-      lockEnabled,
-      savedPin,
-      bioEnabled,
-      remEnabled,
-      remTime,
-    ] = await Promise.all([
+    const [savedUrl, savedTheme, remEnabled, remTime] = await Promise.all([
       safeGetItem(STORAGE_KEYS.API_BASE_URL),
       safeGetItem(STORAGE_KEYS.THEME_MODE),
-      safeGetItem(STORAGE_KEYS.APP_LOCK_ENABLED),
-      safeGetItem(STORAGE_KEYS.APP_LOCK_PIN),
-      safeGetItem(STORAGE_KEYS.BIOMETRIC_ENABLED),
       safeGetItem(STORAGE_KEYS.REMINDER_ENABLED),
       safeGetItem(STORAGE_KEYS.REMINDER_TIME),
     ]);
@@ -127,15 +99,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       minute = m;
     }
 
-    const isLockOn = lockEnabled === 'true' && Boolean(savedPin);
     set({
       hydrated: true,
       apiBaseUrl: savedUrl || DEFAULT_API_URL,
       themeMode: (savedTheme as ThemeMode) || 'system',
-      appLockEnabled: isLockOn,
-      pinCode: savedPin || '',
-      biometricEnabled: bioEnabled !== 'false',
-      isLocked: isLockOn,
       reminderEnabled: remEnabled === 'true',
       reminderHour: hour,
       reminderMinute: minute,
@@ -157,33 +124,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ viewScope: scope });
   },
 
-  configureAppLock: async ({ enabled, pinCode, biometricEnabled }) => {
-    const nextPin = pinCode !== undefined ? pinCode : get().pinCode;
-    const nextBio =
-      biometricEnabled !== undefined
-        ? biometricEnabled
-        : get().biometricEnabled;
-    await Promise.all([
-      safeSetItem(STORAGE_KEYS.APP_LOCK_ENABLED, String(enabled)),
-      safeSetItem(STORAGE_KEYS.APP_LOCK_PIN, nextPin),
-      safeSetItem(STORAGE_KEYS.BIOMETRIC_ENABLED, String(nextBio)),
-    ]);
-    set({
-      appLockEnabled: enabled,
-      pinCode: nextPin,
-      biometricEnabled: nextBio,
-      isLocked: false,
-    });
-  },
-
-  setLocked: (locked: boolean) => {
-    if (!get().appLockEnabled) {
-      set({ isLocked: false });
-      return;
-    }
-    set({ isLocked: locked });
-  },
-
   configureDailyReminder: async ({ enabled, hour, minute }) => {
     if (Platform.OS !== 'web') {
       await Notifications.cancelAllScheduledNotificationsAsync();
@@ -194,8 +134,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         }
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: '双人记账温馨提醒 ❤️',
-            body: '今天和对象有哪些开销或小确幸？花 10 秒记一笔吧～',
+            title: '拾光双记 · 记账提醒',
+            body: '今天有哪些花销或收入？花 10 秒随手记一笔吧～',
           },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DAILY,

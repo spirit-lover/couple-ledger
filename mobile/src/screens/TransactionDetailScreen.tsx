@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -12,9 +11,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { resolveUploadUrl } from '../api/client';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { transactionsApi } from '../api/services';
+import { UserAvatar } from '../components/UserAvatar';
 import { useAuthStore } from '../store/useAuthStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
@@ -29,6 +28,7 @@ const EMOJI_OPTIONS = ['❤️', '👍', '😂', '🎉', '🥺', '🧋'];
  */
 export const TransactionDetailScreen: React.FC = () => {
   const colors = useAppTheme();
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const transactionId = String(route.params?.transactionId || '');
@@ -39,7 +39,6 @@ export const TransactionDetailScreen: React.FC = () => {
   const [detail, setDetail] = useState<TransactionItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [commentText, setCommentText] = useState('');
-  const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
 
   const [refundModalVisible, setRefundModalVisible] = useState(false);
   const [refundAmountStr, setRefundAmountStr] = useState('');
@@ -113,11 +112,11 @@ export const TransactionDetailScreen: React.FC = () => {
   };
 
   /**
-   * 确认删除本人账单（资金账户余额自动回滚）
+   * 确认删除本人账单
    */
   const handleDelete = () => {
     if (!detail) return;
-    Alert.alert('确认删除账单', '删除后将自动回滚对应资金账户余额，是否继续？', [
+    Alert.alert('确认删除账单', '删除后该笔记录将无法恢复，是否继续？', [
       { text: '取消', style: 'cancel' },
       {
         text: '确认删除',
@@ -126,7 +125,7 @@ export const TransactionDetailScreen: React.FC = () => {
           try {
             await transactionsApi.remove(detail.id);
             bumpDataVersion();
-            showToast('账单已删除并回滚账户余额', 'success');
+            showToast('账单已删除', 'success');
             navigation.goBack();
           } catch {
             // 拦截器已提示
@@ -137,7 +136,7 @@ export const TransactionDetailScreen: React.FC = () => {
   };
 
   /**
-   * 提交关联退款流水，冲抵原支出分类统计并退回资金账户
+   * 提交关联退款流水，冲抵原支出分类统计
    */
   const handleSubmitRefund = async () => {
     if (!detail) return;
@@ -156,7 +155,6 @@ export const TransactionDetailScreen: React.FC = () => {
         type: 'REFUND',
         amount: num,
         categoryId: detail.categoryId,
-        accountId: detail.accountId,
         relatedTransactionId: detail.id,
         ownership: detail.ownership,
         note: refundNote.trim() || `关联退款: ${detail.note || detail.category?.name || ''}`,
@@ -206,7 +204,12 @@ export const TransactionDetailScreen: React.FC = () => {
         <View style={{ width: 48 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.body,
+          { paddingBottom: Math.max(insets.bottom, 16) + 24 },
+        ]}
+      >
         {/* 核心金额卡片 */}
         <View
           style={[
@@ -216,16 +219,13 @@ export const TransactionDetailScreen: React.FC = () => {
         >
           <View style={styles.amountHeader}>
             <Text style={styles.bigEmoji}>
-              {detail.type === 'TRANSFER'
-                ? '🔄'
-                : detail.type === 'REFUND'
-                  ? '↩️'
-                  : detail.category?.icon || '📝'}
+              {detail.type === 'REFUND'
+                ? '↩️'
+                : detail.category?.icon || '📝'}
             </Text>
             <Text style={[styles.catLabel, { color: colors.textSecondary }]}>
-              {detail.type === 'TRANSFER'
-                ? '账户互转'
-                : detail.category?.name || '账单记录'}
+              {detail.category?.name ||
+                (detail.type === 'REFUND' ? '关联退款' : '账单记录')}
             </Text>
             <Text
               style={[
@@ -247,22 +247,36 @@ export const TransactionDetailScreen: React.FC = () => {
 
           <View style={styles.metaRows}>
             <View style={styles.metaLine}>
-              <Text style={{ color: colors.textMuted }}>记录人</Text>
-              <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
-                {detail.recorder.nickname} {detail.isMine ? '(我)' : '(伴侣)'}
+              <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
+                记录人
               </Text>
+              <View style={styles.recorderInfo}>
+                <UserAvatar
+                  avatarUrl={detail.recorder.avatarUrl}
+                  nickname={detail.recorder.nickname}
+                  size={24}
+                  tone={detail.isMine ? 'primary' : 'partner'}
+                />
+                <Text
+                  style={[
+                    styles.metaValue,
+                    { color: colors.textPrimary, fontWeight: '700' },
+                  ]}
+                >
+                  {detail.recorder.nickname} {detail.isMine ? '(我)' : '(伴侣)'}
+                </Text>
+              </View>
             </View>
             <View style={styles.metaLine}>
-              <Text style={{ color: colors.textMuted }}>资金账户</Text>
-              <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>
-                {detail.type === 'TRANSFER'
-                  ? `${detail.account?.name} → ${detail.targetAccount?.name}`
-                  : detail.account?.name || '-'}
+              <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
+                消费归属
               </Text>
-            </View>
-            <View style={styles.metaLine}>
-              <Text style={{ color: colors.textMuted }}>消费归属</Text>
-              <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>
+              <Text
+                style={[
+                  styles.metaValue,
+                  { color: colors.textPrimary, fontWeight: '600' },
+                ]}
+              >
                 {detail.ownership === 'SHARED'
                   ? detail.needAa
                     ? detail.payerShareAmount !== null
@@ -273,48 +287,34 @@ export const TransactionDetailScreen: React.FC = () => {
               </Text>
             </View>
             <View style={styles.metaLine}>
-              <Text style={{ color: colors.textMuted }}>发生时间</Text>
-              <Text style={{ color: colors.textPrimary }}>
+              <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
+                发生时间
+              </Text>
+              <Text style={[styles.metaValue, { color: colors.textPrimary }]}>
                 {new Date(detail.occurredAt).toLocaleString()}
               </Text>
             </View>
             {detail.note ? (
               <View style={styles.metaLine}>
-                <Text style={{ color: colors.textMuted }}>备注说明</Text>
+                <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
+                  备注说明
+                </Text>
                 <Text
-                  style={{
-                    color: colors.textPrimary,
-                    flex: 1,
-                    textAlign: 'right',
-                    marginLeft: 16,
-                  }}
+                  style={[
+                    styles.metaValue,
+                    {
+                      color: colors.textPrimary,
+                      flex: 1,
+                      textAlign: 'right',
+                      marginLeft: 16,
+                    },
+                  ]}
                 >
                   {detail.note}
                 </Text>
               </View>
             ) : null}
           </View>
-
-          {/* 凭证小票图片展示（点击可查看全屏高清大图） */}
-          {detail.images && detail.images.length > 0 ? (
-            <View style={styles.imagesBox}>
-              {detail.images.map((img, i) => {
-                const fullUri = resolveUploadUrl(img);
-                return (
-                  <Pressable
-                    key={`${img}_${i}`}
-                    onPress={() => setPreviewImageUri(fullUri)}
-                  >
-                    <Image
-                      source={{ uri: fullUri }}
-                      style={styles.receiptImage}
-                      resizeMode="cover"
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
 
           {/* 本人操作按钮栏：公开惊喜 / 关联退款 / 编辑 / 删除 */}
           {detail.isMine ? (
@@ -585,28 +585,6 @@ export const TransactionDetailScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
-
-      {/* 小票凭证大图全屏预览弹窗 */}
-      <Modal
-        visible={Boolean(previewImageUri)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewImageUri(null)}
-      >
-        <Pressable
-          onPress={() => setPreviewImageUri(null)}
-          style={styles.previewBackdrop}
-        >
-          {previewImageUri ? (
-            <Image
-              source={{ uri: previewImageUri }}
-              style={styles.previewFullImage}
-              resizeMode="contain"
-            />
-          ) : null}
-          <Text style={styles.previewCloseHint}>点击任意处关闭小票大图</Text>
-        </Pressable>
-      </Modal>
     </SafeAreaView>
   );
 };
@@ -641,21 +619,22 @@ const styles = StyleSheet.create({
   bigEmoji: { fontSize: 36, marginBottom: 4 },
   catLabel: { fontSize: 14, fontWeight: '600', marginBottom: 4 },
   bigAmount: { fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  metaRows: { gap: 10 },
+  metaRows: { gap: 12 },
   metaLine: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  imagesBox: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
+  metaLabel: {
+    fontSize: 14,
   },
-  receiptImage: {
-    width: 92,
-    height: 92,
-    borderRadius: 12,
+  metaValue: {
+    fontSize: 14,
+  },
+  recorderInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   ownerActions: {
     flexDirection: 'row',

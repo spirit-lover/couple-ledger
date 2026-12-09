@@ -10,13 +10,8 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { DataSource, Repository } from 'typeorm';
-import {
-  AccountEntity,
-  AccountType,
-  CategoryEntity,
-  CategoryType,
-  UserEntity,
-} from '../../entities';
+import { CategoryEntity, UserEntity } from '../../entities';
+import { DEFAULT_CATEGORIES } from '../../common/constants/default-categories';
 import { CoupleContextService } from '../couples/couple-context.service';
 import {
   LoginDto,
@@ -27,45 +22,8 @@ import {
 
 const INVITE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-const DEFAULT_ACCOUNTS: Array<{
-  name: string;
-  type: AccountType;
-  icon: string;
-  color: string;
-}> = [
-  { name: '微信钱包', type: 'WECHAT', icon: '💬', color: '#07C160' },
-  { name: '支付宝', type: 'ALIPAY', icon: '💠', color: '#1677FF' },
-  { name: '银行储蓄卡', type: 'BANK', icon: '🏦', color: '#F59E0B' },
-  { name: '现金钱包', type: 'CASH', icon: '💵', color: '#10B981' },
-  { name: '信用卡/花呗', type: 'CREDIT', icon: '💳', color: '#EF4444' },
-];
-
-const DEFAULT_CATEGORIES: Array<{
-  name: string;
-  type: CategoryType;
-  icon: string;
-  color: string;
-}> = [
-  { name: '餐饮美食', type: 'EXPENSE', icon: '🍜', color: '#FF7A59' },
-  { name: '零食奶茶', type: 'EXPENSE', icon: '🧋', color: '#F97316' },
-  { name: '日常购物', type: 'EXPENSE', icon: '🛍️', color: '#EC4899' },
-  { name: '交通出行', type: 'EXPENSE', icon: '🚇', color: '#3B82F6' },
-  { name: '居住水电', type: 'EXPENSE', icon: '🏠', color: '#6366F1' },
-  { name: '休闲娱乐', type: 'EXPENSE', icon: '🎮', color: '#8B5CF6' },
-  { name: '服饰美妆', type: 'EXPENSE', icon: '👗', color: '#F43F5E' },
-  { name: '恋爱礼物', type: 'EXPENSE', icon: '🎁', color: '#E11D48' },
-  { name: '旅行度假', type: 'EXPENSE', icon: '✈️', color: '#0EA5E9' },
-  { name: '医疗健康', type: 'EXPENSE', icon: '💊', color: '#14B8A6' },
-  { name: '数码居家', type: 'EXPENSE', icon: '💻', color: '#64748B' },
-  { name: '人情红包', type: 'EXPENSE', icon: '🧧', color: '#EF4444' },
-  { name: '工资薪水', type: 'INCOME', icon: '💰', color: '#10B981' },
-  { name: '奖金补贴', type: 'INCOME', icon: '🏆', color: '#F59E0B' },
-  { name: '理财收益', type: 'INCOME', icon: '📈', color: '#06B6D4' },
-  { name: '红包转入', type: 'INCOME', icon: '🧧', color: '#F43F5E' },
-];
-
 /**
- * 认证与用户初始化服务：负责注册（含默认资产账户与预设分类种子落库）、登录签发双 Token 及资料维护
+ * 认证与用户初始化服务：负责注册（含预设收支分类种子落库）、登录签发双 Token 及资料维护
  */
 @Injectable()
 export class AuthService {
@@ -170,21 +128,6 @@ export class AuthService {
       });
       const createdUser = await manager.save(UserEntity, user);
       const uid = String(createdUser.id);
-
-      const accounts = DEFAULT_ACCOUNTS.map((item, index) =>
-        manager.create(AccountEntity, {
-          userId: uid,
-          name: item.name,
-          type: item.type,
-          icon: item.icon,
-          color: item.color,
-          balance: 0,
-          includeInNetWorth: true,
-          sortOrder: index + 1,
-          isArchived: false,
-        }),
-      );
-      await manager.save(AccountEntity, accounts);
 
       const categories = DEFAULT_CATEGORIES.map((item, index) =>
         manager.create(CategoryEntity, {

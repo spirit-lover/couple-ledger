@@ -26,6 +26,7 @@ import {
   AuthUserPayload,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { DEFAULT_CATEGORIES } from '../../common/constants/default-categories';
 import { CategoryEntity, CategoryType } from '../../entities';
 
 export class CreateCategoryDto {
@@ -76,9 +77,48 @@ export class CategoriesService {
   ) {}
 
   /**
+   * 为已有用户幂等补齐扩展后的新系统预设分类（保留用户既有自定义与已归档分类，避免重复写入）
+   */
+  private async ensurePresetCategories(userId: string) {
+    const existingAll = await this.categoryRepo.find({
+      where: { userId: String(userId) },
+    });
+    const existingKeys = new Set(
+      existingAll.map((c) => `${c.type}:${c.name.trim()}`),
+    );
+    let maxSort = existingAll.reduce(
+      (acc, cur) => (cur.sortOrder > acc ? cur.sortOrder : acc),
+      0,
+    );
+
+    const missing = DEFAULT_CATEGORIES.filter(
+      (item) => !existingKeys.has(`${item.type}:${item.name}`),
+    );
+    if (missing.length === 0) {
+      return;
+    }
+
+    const toCreate = missing.map((item) => {
+      maxSort += 1;
+      return this.categoryRepo.create({
+        userId: String(userId),
+        name: item.name,
+        type: item.type,
+        icon: item.icon,
+        color: item.color,
+        isSystem: true,
+        sortOrder: maxSort,
+        isArchived: false,
+      });
+    });
+    await this.categoryRepo.save(toCreate);
+  }
+
+  /**
    * 获取当前用户全部未归档分类列表，可选按 EXPENSE / INCOME 过滤
    */
   async list(userId: string, type?: CategoryType) {
+    await this.ensurePresetCategories(userId);
     const where: Record<string, unknown> = {
       userId: String(userId),
       isArchived: false,

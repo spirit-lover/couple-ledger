@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   DarkTheme,
@@ -6,7 +7,8 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthScreen } from '../screens/AuthScreen';
 import { CoupleAssetsScreen } from '../screens/CoupleAssetsScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -21,15 +23,18 @@ const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 /**
- * 占位空组件：用于底部中央凸起的「+ 记一笔」按钮拦截跳转模态页
+ * 占位空组件：用于底部中央凸起的「+ 记一笔」按钮拦截跳转全屏记账页
  */
 const DummyRecordScreen: React.FC = () => <View />;
 
 /**
- * 底部主导航栏：包含账单、统计、中央「+ 记一笔」快捷入口、情侣资产及我的页面
+ * 底部主导航栏：动态适配全面屏底部安全区域，包含账单、统计、中央「+」记账入口、情侣空间及我的页面
  */
 function MainTabs({ navigation }: any) {
   const colors = useAppTheme();
+  const insets = useSafeAreaInsets();
+  // 全面屏 iPhone/Android 底部预留安全区，避免 Tab 项贴近系统手势横条造成误触
+  const bottomInset = Math.max(insets.bottom, 10);
 
   return (
     <Tab.Navigator
@@ -40,12 +45,12 @@ function MainTabs({ navigation }: any) {
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
-          height: 62,
-          paddingBottom: 8,
+          height: 58 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 6,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: '600',
         },
       }}
@@ -55,7 +60,13 @@ function MainTabs({ navigation }: any) {
         component={HomeScreen}
         options={{
           title: '账单',
-          tabBarIcon: () => <Text style={{ fontSize: 19 }}>📒</Text>,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'receipt' : 'receipt-outline'}
+              size={22}
+              color={color}
+            />
+          ),
         }}
       />
       <Tab.Screen
@@ -63,7 +74,13 @@ function MainTabs({ navigation }: any) {
         component={StatsScreen}
         options={{
           title: '统计',
-          tabBarIcon: () => <Text style={{ fontSize: 19 }}>📊</Text>,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'pie-chart' : 'pie-chart-outline'}
+              size={22}
+              color={color}
+            />
+          ),
         }}
       />
       <Tab.Screen
@@ -74,16 +91,18 @@ function MainTabs({ navigation }: any) {
           tabBarButton: () => (
             <View style={styles.centerBtnContainer}>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="记一笔"
                 onPress={() => navigation.navigate('RecordModal')}
                 style={({ pressed }) => [
                   styles.fabButton,
                   {
                     backgroundColor: colors.primary,
-                    transform: [{ scale: pressed ? 0.93 : 1 }],
+                    opacity: pressed ? 0.88 : 1,
                   },
                 ]}
               >
-                <Text style={styles.fabPlus}>＋</Text>
+                <Ionicons name="add" size={30} color="#FFFFFF" />
               </Pressable>
             </View>
           ),
@@ -93,8 +112,14 @@ function MainTabs({ navigation }: any) {
         name="CoupleAssets"
         component={CoupleAssetsScreen}
         options={{
-          title: '情侣资产',
-          tabBarIcon: () => <Text style={{ fontSize: 19 }}>💑</Text>,
+          title: '情侣空间',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'heart' : 'heart-outline'}
+              size={22}
+              color={color}
+            />
+          ),
         }}
       />
       <Tab.Screen
@@ -102,7 +127,13 @@ function MainTabs({ navigation }: any) {
         component={ProfileScreen}
         options={{
           title: '我的',
-          tabBarIcon: () => <Text style={{ fontSize: 19 }}>⚙️</Text>,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'person' : 'person-outline'}
+              size={22}
+              color={color}
+            />
+          ),
         }}
       />
     </Tab.Navigator>
@@ -151,7 +182,7 @@ export const RootNavigator: React.FC = () => {
             <Stack.Screen
               name="RecordModal"
               component={RecordModalScreen}
-              options={{ presentation: 'modal' }}
+              options={{ presentation: 'fullScreenModal' }}
             />
             <Stack.Screen
               name="TransactionDetail"
@@ -168,25 +199,19 @@ const styles = StyleSheet.create({
   centerBtnContainer: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
   },
   fabButton: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    marginTop: -18,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    marginTop: -14,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#FF6B4A',
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.34,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
-  },
-  fabPlus: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '700',
-    lineHeight: 31,
   },
 });

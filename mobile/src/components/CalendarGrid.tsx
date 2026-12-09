@@ -169,12 +169,12 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   dayNum: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
   miniAmount: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '600',
-    marginTop: 1,
+    marginTop: 2,
   },
 });

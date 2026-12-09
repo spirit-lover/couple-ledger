@@ -58,10 +58,6 @@ export class CreateRecurringRuleDto {
   @IsNotEmpty({ message: '分类不能为空' })
   categoryId: string;
 
-  @IsString({ message: '请选择入账资金账户' })
-  @IsNotEmpty({ message: '资金账户不能为空' })
-  accountId: string;
-
   @IsOptional()
   @IsIn(['PERSONAL', 'SHARED'])
   ownership?: TransactionOwnership;
@@ -90,6 +86,44 @@ export class CreateRecurringRuleDto {
   @IsOptional()
   @IsString()
   nextRunDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
+
+export class UpdateRecurringRuleDto {
+  @IsOptional()
+  @IsString({ message: '请输入周期账单名称' })
+  @MaxLength(80)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(['EXPENSE', 'INCOME'], { message: '类型仅支持支出或收入' })
+  type?: 'EXPENSE' | 'INCOME';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: '请输入有效金额' })
+  @Min(0.01, { message: '金额必须大于 0' })
+  amount?: number;
+
+  @IsOptional()
+  @IsString({ message: '请选择收支分类' })
+  categoryId?: string;
+
+  @IsOptional()
+  @IsIn(['PERSONAL', 'SHARED'])
+  ownership?: TransactionOwnership;
+
+  @IsOptional()
+  @IsBoolean()
+  needAa?: boolean;
+
+  @IsOptional()
+  @IsIn(['DAILY', 'WEEKLY', 'MONTHLY'], { message: '周期频率不支持' })
+  frequency?: RecurringFrequency;
 
   @IsOptional()
   @IsString()
@@ -159,7 +193,6 @@ export class RecurringService {
       id: String(r.id),
       userId: String(r.userId),
       categoryId: String(r.categoryId),
-      accountId: String(r.accountId),
     }));
   }
 
@@ -180,7 +213,6 @@ export class RecurringService {
       type: dto.type,
       amount: dto.amount,
       categoryId: String(dto.categoryId),
-      accountId: String(dto.accountId),
       ownership: dto.ownership || 'PERSONAL',
       needAa: Boolean(dto.needAa),
       frequency: dto.frequency,
@@ -192,6 +224,44 @@ export class RecurringService {
       note: dto.note?.trim() || cleanName,
     });
     await this.ruleRepo.save(entity);
+    return this.list(userId);
+  }
+
+  /**
+   * 修改已有周期记账规则的名称、类型、金额、分类、频率或归属
+   */
+  async update(userId: string, id: string, dto: UpdateRecurringRuleDto) {
+    const rule = await this.ruleRepo.findOne({
+      where: { id: String(id), userId: String(userId) },
+    });
+    if (!rule) {
+      throw new NotFoundException('未找到该周期记账规则');
+    }
+    if (dto.name !== undefined && dto.name.trim()) {
+      rule.name = dto.name.trim();
+    }
+    if (dto.type !== undefined) {
+      rule.type = dto.type;
+    }
+    if (dto.amount !== undefined) {
+      rule.amount = dto.amount;
+    }
+    if (dto.categoryId !== undefined && dto.categoryId.trim()) {
+      rule.categoryId = String(dto.categoryId);
+    }
+    if (dto.ownership !== undefined) {
+      rule.ownership = dto.ownership;
+    }
+    if (dto.needAa !== undefined) {
+      rule.needAa = Boolean(dto.needAa);
+    }
+    if (dto.frequency !== undefined) {
+      rule.frequency = dto.frequency;
+    }
+    if (dto.note !== undefined) {
+      rule.note = dto.note.trim();
+    }
+    await this.ruleRepo.save(rule);
     return this.list(userId);
   }
 
@@ -226,7 +296,6 @@ export class RecurringService {
       type: rule.type,
       amount: rule.amount,
       categoryId: String(rule.categoryId),
-      accountId: String(rule.accountId),
       ownership: rule.ownership,
       needAa: rule.needAa,
       note: `[周期记账] ${rule.note || rule.name}`,
@@ -297,6 +366,15 @@ export class RecurringController {
     @Body() dto: CreateRecurringRuleDto,
   ) {
     return this.recurringService.create(user.userId, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() dto: UpdateRecurringRuleDto,
+  ) {
+    return this.recurringService.update(user.userId, id, dto);
   }
 
   @Patch(':id/toggle')

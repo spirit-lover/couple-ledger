@@ -11,23 +11,16 @@ interface TransactionCardProps {
 
 /**
  * 单笔账单流水行组件（React.memo 减少列表无效重绘）：
- * 直观呈现收支分类、记录人归属徽标、共同/AA/惊喜私密标签以及伴侣点赞评论动态
+ * 清晰呈现收支分类、记录人归属徽标、共同/AA/私密标签及伴侣互动摘要
  */
 export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
   ({ item, onPress }) => {
     const colors = useAppTheme();
 
     const title =
-      item.type === 'TRANSFER'
-        ? `${item.account?.name || '账户'} → ${item.targetAccount?.name || '目标账户'}`
-        : item.category?.name || (item.type === 'REFUND' ? '关联退款' : '未分类');
+      item.category?.name || (item.type === 'REFUND' ? '关联退款' : '未分类');
 
-    const icon =
-      item.type === 'TRANSFER'
-        ? '🔄'
-        : item.type === 'REFUND'
-          ? '↩️'
-          : item.category?.icon || '📝';
+    const icon = item.type === 'REFUND' ? '↩️' : item.category?.icon || '📝';
 
     const amountColor =
       item.type === 'EXPENSE'
@@ -117,9 +110,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
 
             {item.isPrivate ? (
               <View style={[styles.tagBadge, { backgroundColor: '#FEF3C7' }]}>
-                <Text style={[styles.tagText, { color: '#D97706' }]}>
-                  🔒私密
-                </Text>
+                <Text style={[styles.tagText, { color: '#D97706' }]}>私密</Text>
               </View>
             ) : null}
           </View>
@@ -128,19 +119,26 @@ export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
             style={[styles.subtitle, { color: colors.textMuted }]}
             numberOfLines={1}
           >
-            {timeStr} · {item.account?.name || '资金账户'}
+            {timeStr}
             {item.note ? ` · ${item.note}` : ''}
           </Text>
 
           {item.reactions.length > 0 || item.commentCount > 0 ? (
             <View style={styles.interactionRow}>
               {item.reactions.length > 0 ? (
-                <Text style={[styles.interactionText, { color: colors.textSecondary }]}>
+                <Text
+                  style={[
+                    styles.interactionText,
+                    { color: colors.textSecondary },
+                  ]}
+                >
                   {item.reactions.map((r) => r.emoji).join(' ')}
                 </Text>
               ) : null}
               {item.commentCount > 0 ? (
-                <Text style={[styles.interactionText, { color: colors.textMuted }]}>
+                <Text
+                  style={[styles.interactionText, { color: colors.textMuted }]}
+                >
                   💬 {item.commentCount}条留言
                 </Text>
               ) : null}
@@ -168,80 +166,80 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   iconCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 11,
+    marginRight: 12,
   },
   iconText: {
-    fontSize: 20,
+    fontSize: 21,
   },
   middle: {
     flex: 1,
-    marginRight: 8,
+    marginRight: 10,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 5,
+    gap: 6,
   },
   title: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     flexShrink: 1,
   },
   recorderBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: 6,
   },
   recorderText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
   },
   tagBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: 6,
   },
   tagText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
   },
   subtitle: {
-    fontSize: 12,
-    marginTop: 3,
+    fontSize: 13,
+    marginTop: 4,
   },
   interactionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 4,
+    marginTop: 5,
   },
   interactionText: {
-    fontSize: 11,
+    fontSize: 12,
   },
   right: {
     alignItems: 'flex-end',
   },
   amount: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   refundHint: {
-    fontSize: 10,
-    marginTop: 2,
+    fontSize: 11,
+    marginTop: 3,
     fontWeight: '600',
   },
 });
