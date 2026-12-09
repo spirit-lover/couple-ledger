@@ -1,4 +1,4 @@
-# 多阶段构建 NestJS 后端镜像，精简体积并适配 ClawCloud 256MB 轻量容器规格
+# 多阶段构建 NestJS 后端镜像，精简体积并适配 Render Free 等轻量云容器规格
 FROM node:22-alpine AS builder
 
 WORKDIR /app

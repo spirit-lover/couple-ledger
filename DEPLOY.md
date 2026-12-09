@@ -1,108 +1,64 @@
-# 双人记账（Couple Ledger）ClawCloud 无服务器公网部署指南
+# 双人记账（Couple Ledger）0 元公网部署指南（TiDB Cloud + Render）
 
-本指南基于 **ClawCloud Run（方案 A：全托管一站式）** 编写，利用老 GitHub 账号每月赠送的 **\$5 免费额度**，无需购买云服务器、无需备案、无需自己电脑开机，即可获得 24 小时常驻不休眠的公网 HTTPS 后端，供两人手机随时随地同步记账。
+本指南采用 **方案 1：TiDB Cloud Serverless（永久免费 5GB MySQL）+ Render Free（免费公网 HTTPS 后端）**，完全 **0 元、无需绑卡、无需备案、无需自己电脑开机**，即可供两台手机在公网 4G/5G/Wi-Fi 环境下随时随地实时同步记账。
 
 ---
 
 ## 一、整体架构
 
-1. **GitHub Actions** 自动将 `server/` 打包为 Docker 镜像并推送到 `ghcr.io/<你的GitHub用户名>/couple-ledger-server:latest`；
-2. **ClawCloud Database** 一键创建 MySQL 8.0 数据库（与后端同在新加坡内网直连，延迟 < 1ms）；
-3. **ClawCloud App Launchpad** 拉取 GHCR 镜像运行 NestJS 后端，并自动分配公网 HTTPS 域名；
-4. **双方手机 App** 在登录页右上角 **「⚙️ 服务器设置」** 填入该公网 HTTPS 地址即可使用。
+1. **TiDB Cloud Serverless（新加坡节点）**：永久免费 5GB 存储 + 每月 50M RU，100% 兼容 MySQL 8.0，强制 TLS 加密连接；
+2. **Render Free（新加坡节点）**：关联 GitHub 仓库并通过 `render.yaml` 自动构建 `server/Dockerfile`，分配免费公网 HTTPS 域名（`https://couple-ledger-server.onrender.com`），且自动生成高强度随机 `JWT_SECRET` 与 `JWT_REFRESH_SECRET`；
+3. **可选免费保活**：通过 `cron-job.org` 或 `UptimeRobot` 每 14 分钟请求一次 `/api/health`，避免 Render 免费版闲置 15 分钟休眠。
 
 ---
 
-## 二、步骤 1：推送代码并自动构建后端镜像
+## 二、步骤 1：在 TiDB Cloud 创建免费 MySQL 数据库
 
-1. 将当前仓库推送到你的 GitHub 仓库（公开或私有仓库均可）。
-2. 打开 GitHub 仓库页面 -> **Actions** -> 找到 **`Build & Push Server Image (GHCR)`**。
-   - 若刚推送了 `server/` 变动到 `main`/`master` 分支，该工作流会自动运行；
-   - 也可点击右侧 **`Run workflow`** 手动触发一次。
-3. 等待约 1~2 分钟构建成功后，记下镜像地址（**全部小写**）：
-   ```text
-   ghcr.io/<你的github用户名小写>/couple-ledger-server:latest
-   ```
-4. **重要（私有仓库必做）**：
-   - 进入 GitHub 个人主页 -> **Packages** -> 点击 `couple-ledger-server` -> **Package settings**；
-   - 将镜像可见性改为 **Public**（仅公开编译后的后端代码镜像，不含任何数据库密码与账单数据，最省事）；
-   - 若希望镜像保持 Private，需在 GitHub 生成一个带 `read:packages` 权限的 Personal Access Token，在下方 ClawCloud 拉取镜像时填入鉴权信息。
-
----
-
-## 三、步骤 2：在 ClawCloud 创建 MySQL 8.0 数据库
-
-1. 使用你的老 GitHub 账号登录 [ClawCloud Run](https://run.claw.cloud/)，区域建议选择 **Singapore（新加坡）**（国内直连延迟低）。
-2. 进入控制台 **Database** -> 点击 **Create Database**：
-   - **Type**：选择 `mysql`，版本选 `8.0`（或最新 `8.x`）；
-   - **Name**：例如 `couple-ledger-db`；
-   - **配置规格（控制成本在 \$5 额度内）**：选择最低可用配置（如 `0.2 CPU / 512 MB 内存` 或 `0.5 CPU / 512 MB`，磁盘 `1 GB` 或 `2 GB` 足够两人记账用很多年）；
-   - **Replicas**：`1`（单节点即可）。
-3. 点击 **Deploy**，等待状态变为 **Running**。
-4. 点击进入该数据库详情页，记录 **内网连接信息（Internal）**：
-   - `Host`（通常形如 `couple-ledger-db-mysql.ns-xxxx.svc`）
-   - `Port`（通常为 `3306`）
-   - `Username`（通常为 `root`）
-   - `Password`（自动生成的密码）
-5. **创建业务库 `couple_ledger`**：
-   - 在数据库详情页点击 **Connect / Terminal**（内置终端），登录 MySQL 后执行：
+1. 打开 [TiDB Cloud](https://tidbcloud.com/) 并使用 GitHub 账号登录（免信用卡）。
+2. 点击 **Create Cluster**：
+   - 套餐选择 **Starter（原 Serverless，Free Forever）**；
+   - 云厂商与区域选择 **AWS - Singapore（ap-southeast-1）**（与 Render 新加坡节点同区，延迟极低）；
+   - 集群名称填 `couple-ledger`，点击 **Create**（约 30 秒就绪）。
+3. 集群创建完成后，点击右上角 **Connect**：
+   - 点击 **Generate Password** 生成并**立即复制保存**密码；
+   - 记录页面给出的连接信息：
+     - `Host`（形如 `gateway01.ap-southeast-1.prod.aws.tidbcloud.com`）
+     - `Port`（`4000`）
+     - `User`（形如 `xxxx.root`）
+     - `Password`（刚才生成的密码）
+4. **创建业务库 `couple_ledger`**：
+   - 在集群左侧菜单进入 **SQL Editor**，执行：
      ```sql
      CREATE DATABASE IF NOT EXISTS `couple_ledger`
        DEFAULT CHARACTER SET utf8mb4
        DEFAULT COLLATE utf8mb4_unicode_ci;
      ```
-   - 建库完成后即可关闭终端（全部业务表将在后端首次启动时由 TypeORM 自动创建）。
+   - 建库完成后即可关闭（全部业务表会在后端首次启动时由 TypeORM 自动同步创建）。
 
 ---
 
-## 四、步骤 3：在 ClawCloud 部署 NestJS 后端
+## 三、步骤 2：在 Render 一键部署后端
 
-1. 先在本机 PowerShell 生成两组高强度随机 JWT 密钥（分别用于 `JWT_SECRET` 和 `JWT_REFRESH_SECRET`）：
-   ```powershell
-   node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(32).toString('hex')); console.log('JWT_REFRESH_SECRET=' + require('crypto').randomBytes(32).toString('hex'))"
-   ```
-2. 返回 ClawCloud 控制台 -> 进入 **App Launchpad** -> 点击 **Create Application**：
-   - **Application Name**：`couple-ledger-server`
-   - **Image Name**：填入步骤 1 获取的镜像地址：
-     ```text
-     ghcr.io/<你的github用户名小写>/couple-ledger-server:latest
-     ```
-   - **Usage / 资源规格**：`0.2 CPU`、`256 MB` 内存、Replicas `1`（NestJS 轻量运行完全足够）。
-   - **Network（网络与公网访问）**：
-     - **Container Port**：`3100`
-     - **Public Access**：**开启**（ClawCloud 会自动分配免费 `https://xxxx.ap-southeast-1.clawcloudrun.com` 域名）。
-   - **Environment Variables（环境变量）**，逐项添加：
-
-     | Key | Value | 说明 |
-     | :--- | :--- | :--- |
-     | `NODE_ENV` | `production` | 生产模式，禁止回退默认开发密钥 |
-     | `PORT` | `3100` | 与上方容器端口保持一致 |
-     | `DB_HOST` | `<步骤2的MySQL内网Host>` | 同区域内网直连 |
-     | `DB_PORT` | `3306` | MySQL 端口 |
-     | `DB_USERNAME` | `root` | 步骤 2 的用户名 |
-     | `DB_PASSWORD` | `<步骤2的MySQL密码>` | 步骤 2 的密码 |
-     | `DB_DATABASE` | `couple_ledger` | 步骤 2 创建的库名 |
-     | `DB_SYNCHRONIZE` | `true` | 首次启动自动建表 |
-     | `DB_SSL` | `false` | ClawCloud 内网直连填 `false` |
-     | `JWT_SECRET` | `<上方生成的随机密钥1>` | 必填，切勿泄露 |
-     | `JWT_EXPIRES_IN` | `7d` | AccessToken 有效期 |
-     | `JWT_REFRESH_SECRET` | `<上方生成的随机密钥2>` | 必填，与密钥 1 不同 |
-     | `JWT_REFRESH_EXPIRES_IN` | `30d` | RefreshToken 有效期 |
-
-     > 提示：后端也支持直接填写一条 `DATABASE_URL=mysql://root:密码@内网Host:3306/couple_ledger` 替代分项的 `DB_HOST`/`DB_PORT`/`DB_USERNAME`/`DB_PASSWORD`/`DB_DATABASE`。
-
-3. 点击 **Deploy Application**，等待状态变为 **Running**。
+1. 打开 [Render](https://dashboard.render.com/) 并使用 GitHub 账号登录（免信用卡）。
+2. 点击右上角 **New +** -> 选择 **Blueprint**（或选择 **Web Service** 手动指定 Docker）：
+   - 授权并选择你的 GitHub 仓库 `couple-ledger`；
+   - Render 会自动识别根目录的 `render.yaml`（已预设 `region: singapore`、`plan: free`、`DB_SSL=true`、`JWT_SECRET` 自动随机生成等）。
+3. 在弹出的环境变量表单中，只需填入步骤 1 获取的 **3 个 TiDB Cloud 凭据**：
+   - `DB_HOST`：`gateway01.ap-southeast-1.prod.aws.tidbcloud.com`（以你控制台为准）
+   - `DB_USERNAME`：`xxxx.root`
+   - `DB_PASSWORD`：你生成的 TiDB 密码
+4. 点击 **Apply / Deploy**，等待 2~3 分钟 Docker 构建并启动完成。
 
 ---
 
-## 五、步骤 4：公网连通性验证与双人接入
+## 四、步骤 3：公网连通性验证与双人接入
 
 ### 1. 验证后端健康接口
-在手机或电脑浏览器直接访问（注意末尾加 `/api/health`）：
+部署成功后，在浏览器访问 Render 分配的域名 + `/api/health`：
 ```text
-https://<ClawCloud分配的公网域名>/api/health
+https://<你的render服务名>.onrender.com/api/health
 ```
-返回如下 JSON 即表示部署成功且公网 HTTPS 正常：
+返回如下 JSON 即表示后端与公网 HTTPS 全部就绪：
 ```json
 {
   "code": 0,
@@ -116,18 +72,23 @@ https://<ClawCloud分配的公网域名>/api/health
 ```
 
 ### 2. 双人手机端接入（二选一）
-- **方式 1（已安装 App，零重装）**：
+- **方式 1（已安装 App，直接配置）**：
   打开 App -> 登录页右上角点击 **「⚙️ 服务器设置」** -> 填入：
   ```text
-  https://<ClawCloud分配的公网域名>/api
+  https://<你的render服务名>.onrender.com/api
   ```
-  保存后，两人各自注册账号并在「我的 / 情侣空间」中通过 6 位邀请码或扫码绑定即可。
-- **方式 2（重新打包预置公网地址，开箱即用）**：
-  在 GitHub 仓库 -> **Actions** -> **`Build Mobile APK & Unsigned IPA`** -> 点击 **Run workflow**，在 `api_base_url` 中直接填入 `https://<ClawCloud分配的公网域名>/api`，打包下载安装后无需手动配置服务器地址。
+  保存后，两人分别注册账号并通过 6 位邀请码或扫码绑定情侣空间即可。
+- **方式 2（重新打包预置公网地址）**：
+  在 GitHub 仓库 -> **Actions** -> **`Build Mobile APK & Unsigned IPA`** -> 点击 **Run workflow**，在 `api_base_url` 中填入 `https://<你的render服务名>.onrender.com/api`。
 
 ---
 
-## 六、后续运维小贴士
+## 五、可选步骤：免费防休眠保活
 
-- **额度观察**：部署运行 2~3 天后，在 ClawCloud 控制台 **Cost Center** 查看日均消耗，确保「数据库 + 后端」月均折算在 \$5 免费额度内。若日后发现 MySQL 占用额度偏高，可随时将数据库迁移至免费的 TiDB Cloud Serverless（新加坡节点），在 ClawCloud 环境变量中更新 `DB_HOST`/`DB_PORT`/`DB_USERNAME`/`DB_PASSWORD` 并将 `DB_SSL` 改为 `true` 即可零代码切换。
-- **后端升级**：以后修改 `server/` 代码并推送到 GitHub 后，等待 Actions 构建完新镜像，在 ClawCloud App Launchpad 点击 **Update / Restart** 即可拉取最新 `latest` 镜像生效。
+Render Free 实例在无请求 15 分钟后会休眠（虽然移动端已将超时放宽至 50 秒可自动等其唤醒，但配置保活可实现秒开且保证每小时周期自动记账正常触发）：
+
+1. 注册免费定时监控服务（如 [cron-job.org](https://cron-job.org/) 或 [UptimeRobot](https://uptimerobot.com/)）；
+2. 新建一个 HTTP GET 任务：
+   - URL：`https://<你的render服务名>.onrender.com/api/health`
+   - 频率：每 `14` 分钟一次
+3. 保存启用即可。

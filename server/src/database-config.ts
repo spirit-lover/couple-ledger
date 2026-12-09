@@ -4,9 +4,9 @@ import { ALL_ENTITIES } from './entities';
 
 /**
  * 构建 TypeORM MySQL 连接配置：
- * - 优先支持标准 DATABASE_URL 连接串（兼容 ClawCloud / Sealos / Zeabur / TiDB 等平台）
+ * - 优先支持标准 DATABASE_URL 连接串（兼容 TiDB Cloud / Aiven / Railway 等平台）
  * - 未配置 DATABASE_URL 时回退使用 DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD/DB_DATABASE
- * - 支持通过 DB_SSL=true 开启 TLSv1.2 加密连接
+ * - 支持通过 DB_SSL=true 开启 TLSv1.2 加密连接（TiDB Cloud Serverless 必需）
  */
 export function buildTypeOrmOptions(
   config: ConfigService,

@@ -31,13 +31,13 @@ describe('buildTypeOrmOptions', () => {
   it('配置 DATABASE_URL 时优先使用连接串', () => {
     const opts = buildTypeOrmOptions(
       makeConfig({
-        DATABASE_URL: 'mysql://root:pass@db.claw.local:3306/couple_ledger',
+        DATABASE_URL: 'mysql://root:pass@db.example.com:4000/couple_ledger',
         DB_HOST: '127.0.0.1',
         DB_SYNCHRONIZE: 'false',
       }),
     ) as Record<string, any>;
 
-    expect(opts.url).toBe('mysql://root:pass@db.claw.local:3306/couple_ledger');
+    expect(opts.url).toBe('mysql://root:pass@db.example.com:4000/couple_ledger');
     expect(opts.host).toBeUndefined();
     expect(opts.synchronize).toBe(false);
   });
