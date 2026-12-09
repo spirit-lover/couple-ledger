@@ -43,7 +43,7 @@ jobs:
           version: 10
 
       - name: Install mobile dependencies (hoisted for RN/Expo)
-        run: pnpm install --config.node-linker=hoisted
+        run: pnpm install --ignore-workspace --frozen-lockfile --config.node-linker=hoisted --config.legacy-peer-deps=true
 
       - name: Inject production API base URL
         if: ${{ inputs.api_base_url != '' }}
@@ -111,8 +111,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: |
+          echo "Using preinstalled ANDROID_HOME=${ANDROID_HOME}"
+          SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -125,14 +130,14 @@ jobs:
           version: 10
 
       - name: Install mobile dependencies (hoisted for RN/Expo)
-        run: pnpm install --config.node-linker=hoisted
+        run: pnpm install --ignore-workspace --frozen-lockfile --config.node-linker=hoisted --config.legacy-peer-deps=true
 
       - name: Inject production API base URL
         if: ${{ inputs.api_base_url != '' }}
         run: echo "EXPO_PUBLIC_API_BASE_URL=${{ inputs.api_base_url }}" >> .env
 
       - name: Expo Prebuild Android native project
-        run: npx expo prebuild --platform android --clean
+        run: npx expo prebuild --platform android --clean --no-install
 
       - name: Assemble Release APK via Gradle
         working-directory: mobile/android
