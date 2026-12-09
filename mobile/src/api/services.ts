@@ -27,7 +27,7 @@ export const authApi = {
   login: (data: { username: string; password: string }) =>
     httpClient.post<any, AuthResponse>('/auth/login', data),
   me: () => httpClient.get<any, UserProfile>('/auth/me'),
-  updateProfile: (data: { nickname?: string; avatarUrl?: string }) =>
+  updateProfile: (data: { nickname?: string }) =>
     httpClient.patch<any, UserProfile>('/auth/profile', data),
 };
 
@@ -40,7 +40,12 @@ export const couplesApi = {
     inviteCode: string;
     anniversaryDate?: string;
     spaceName?: string;
+    syncHistoryScope?: 'ALL' | 'CURRENT_MONTH' | 'NONE';
   }) => httpClient.post<any, CoupleInfoResponse>('/couples/bind', data),
+  syncHistory: (scope: 'ALL' | 'CURRENT_MONTH' = 'ALL') =>
+    httpClient.post<any, { syncedCount: number }>('/couples/sync-history', {
+      scope,
+    }),
   updateInfo: (data: { spaceName?: string; anniversaryDate?: string }) =>
     httpClient.patch<any, CoupleInfoResponse>('/couples/info', data),
   unbind: () => httpClient.post<any, { unbound: boolean }>('/couples/unbind'),
@@ -108,6 +113,17 @@ export const transactionsApi = {
     httpClient.get<any, CalendarResponse>('/transactions/calendar', {
       params: { yearMonth, viewScope },
     }),
+
+  privateVault: () =>
+    httpClient.get<
+      any,
+      {
+        count: number;
+        totalExpense: number;
+        totalIncome: number;
+        items: TransactionItem[];
+      }
+    >('/transactions/private-vault'),
 
   detail: (id: string) =>
     httpClient.get<any, TransactionItem>(`/transactions/${id}`),
@@ -237,25 +253,9 @@ export const reportsApi = {
 };
 
 /**
- * 凭证上传与微信/支付宝 CSV 导入导出接口集合
+ * 微信/支付宝 CSV 导入导出接口集合
  */
 export const importExportApi = {
-  uploadImage: async (uri: string, filename = 'receipt.jpg') => {
-    const formData = new FormData();
-    formData.append('file', {
-      uri,
-      name: filename,
-      type: 'image/jpeg',
-    } as any);
-    return httpClient.post<any, { url: string; filename: string }>(
-      '/uploads/image',
-      formData,
-      {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      },
-    );
-  },
-
   importCsv: async (uri: string, filename = 'bills.csv') => {
     const formData = new FormData();
     formData.append('file', {

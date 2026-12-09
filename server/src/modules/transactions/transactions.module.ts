@@ -58,6 +58,11 @@ export class TransactionsController {
     );
   }
 
+  @Get('private-vault')
+  privateVault(@CurrentUser() user: AuthUserPayload) {
+    return this.transactionsService.listPrivateVault(user.userId);
+  }
+
   @Get(':id')
   detail(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     return this.transactionsService.getDetail(user.userId, id);

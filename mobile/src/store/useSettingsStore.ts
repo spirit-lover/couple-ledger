@@ -134,7 +134,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
         }
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: '拾光双记 · 记账提醒',
+            title: '简记 · 记账提醒',
             body: '今天有哪些花销或收入？花 10 秒随手记一笔吧～',
           },
           trigger: {

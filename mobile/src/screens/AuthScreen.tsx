@@ -121,7 +121,7 @@ export const AuthScreen: React.FC = () => {
               resizeMode="cover"
             />
             <Text style={[styles.appName, { color: colors.textPrimary }]}>
-              拾光双记
+              简记
             </Text>
             <Text style={[styles.tagline, { color: colors.textMuted }]}>
               轻快记录日常收支 · 亦可与 TA 透明共享

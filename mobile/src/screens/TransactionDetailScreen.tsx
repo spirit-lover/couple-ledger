@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { transactionsApi } from '../api/services';
-import { UserAvatar } from '../components/UserAvatar';
 import { useAuthStore } from '../store/useAuthStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
@@ -250,22 +249,14 @@ export const TransactionDetailScreen: React.FC = () => {
               <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
                 记录人
               </Text>
-              <View style={styles.recorderInfo}>
-                <UserAvatar
-                  avatarUrl={detail.recorder.avatarUrl}
-                  nickname={detail.recorder.nickname}
-                  size={24}
-                  tone={detail.isMine ? 'primary' : 'partner'}
-                />
-                <Text
-                  style={[
-                    styles.metaValue,
-                    { color: colors.textPrimary, fontWeight: '700' },
-                  ]}
-                >
-                  {detail.recorder.nickname} {detail.isMine ? '(我)' : '(伴侣)'}
-                </Text>
-              </View>
+              <Text
+                style={[
+                  styles.metaValue,
+                  { color: colors.textPrimary, fontWeight: '700' },
+                ]}
+              >
+                {detail.recorder.nickname} {detail.isMine ? '(我)' : '(伴侣)'}
+              </Text>
             </View>
             <View style={styles.metaLine}>
               <Text style={[styles.metaLabel, { color: colors.textMuted }]}>

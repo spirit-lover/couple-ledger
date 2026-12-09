@@ -73,6 +73,7 @@ export const HomeScreen: React.FC = () => {
   const [appliedKeyword, setAppliedKeyword] = useState('');
 
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [listData, setListData] = useState<TransactionsListResponse>({
     summary: {
       totalExpense: 0,
@@ -98,8 +99,12 @@ export const HomeScreen: React.FC = () => {
   /**
    * 并行拉取当前月份、视角与多维筛选条件下的账单流水、日历按日聚合及预算使用进度
    */
-  const fetchHomeData = useCallback(async () => {
-    setLoading(true);
+  const fetchHomeData = useCallback(async (isPullRefresh = false) => {
+    if (isPullRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     try {
       const [txRes, calRes, bgtRes] = await Promise.all([
         transactionsApi.list({
@@ -120,7 +125,11 @@ export const HomeScreen: React.FC = () => {
     } catch {
       // 错误提示由请求拦截器统一触发
     } finally {
-      setLoading(false);
+      if (isPullRefresh) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
     }
   }, [
     viewScope,
@@ -201,8 +210,8 @@ export const HomeScreen: React.FC = () => {
         ]}
         refreshControl={
           <RefreshControl
-            refreshing={loading}
-            onRefresh={fetchHomeData}
+            refreshing={refreshing}
+            onRefresh={() => fetchHomeData(true)}
             tintColor={colors.primary}
           />
         }

@@ -6,6 +6,7 @@ import {
 import {
   BindCoupleDto,
   CouplesService,
+  SyncHistoryDto,
   UpdateCoupleSpaceDto,
 } from './couples.service';
 
@@ -41,6 +42,17 @@ export class CouplesController {
     @Body() dto: UpdateCoupleSpaceDto,
   ) {
     return this.couplesService.updateSpaceInfo(user.userId, dto);
+  }
+
+  /**
+   * 一键补同步绑定前的历史账单至当前情侣空间
+   */
+  @Post('sync-history')
+  syncHistory(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() dto: SyncHistoryDto,
+  ) {
+    return this.couplesService.syncHistory(user.userId, dto?.scope || 'ALL');
   }
 
   /**

@@ -146,11 +146,11 @@ export class BudgetsService {
         })
       : [];
 
-    // 拉取当月个人账单与情侣空间可见账单以计算实际净支出
+    // 拉取当月个人账单与情侣空间可见账单以计算实际净支出（均排除未揭秘私密账单，保证双方总额与预算完全一致不穿帮）
     const myTxs = await this.txRepo
       .createQueryBuilder('t')
       .where(
-        't.user_id = :uid AND t.occurred_at >= :start AND t.occurred_at <= :end',
+        't.user_id = :uid AND t.is_private = 0 AND t.occurred_at >= :start AND t.occurred_at <= :end',
         { uid: String(userId), start, end },
       )
       .getMany();
@@ -160,7 +160,7 @@ export class BudgetsService {
         ? await this.txRepo
             .createQueryBuilder('t')
             .where(
-              '(t.user_id = :uid OR (t.user_id = :pid AND t.couple_space_id = :sid AND t.is_private = 0)) AND t.occurred_at >= :start AND t.occurred_at <= :end',
+              '(t.user_id = :uid OR (t.user_id = :pid AND t.couple_space_id = :sid)) AND t.is_private = 0 AND t.occurred_at >= :start AND t.occurred_at <= :end',
               {
                 uid: String(userId),
                 pid: String(partner.id),

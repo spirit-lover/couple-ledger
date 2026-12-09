@@ -42,6 +42,7 @@ export const StatsScreen: React.FC = () => {
   );
 
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [report, setReport] = useState<ReportAnalyticsResponse | null>(null);
 
   const anchor =
@@ -51,8 +52,12 @@ export const StatsScreen: React.FC = () => {
         ? String(yearNum)
         : new Date().toISOString().slice(0, 10);
 
-  const loadAnalytics = useCallback(async () => {
-    setLoading(true);
+  const loadAnalytics = useCallback(async (isPullRefresh = false) => {
+    if (isPullRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await reportsApi.analytics({
         period,
@@ -63,7 +68,11 @@ export const StatsScreen: React.FC = () => {
     } catch {
       // 拦截器已提示
     } finally {
-      setLoading(false);
+      if (isPullRefresh) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
     }
   }, [period, anchor, viewScope]);
 
@@ -93,8 +102,8 @@ export const StatsScreen: React.FC = () => {
         ]}
         refreshControl={
           <RefreshControl
-            refreshing={loading}
-            onRefresh={loadAnalytics}
+            refreshing={refreshing}
+            onRefresh={() => loadAnalytics(true)}
             tintColor={colors.primary}
           />
         }

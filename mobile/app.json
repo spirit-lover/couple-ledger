@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "拾光双记",
+    "name": "简记",
     "slug": "couple-ledger",
     "scheme": "coupleledger",
     "version": "1.0.0",
@@ -11,8 +11,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.coupleledger.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "用于拍摄个人头像及扫描伴侣绑定二维码",
-        "NSPhotoLibraryUsageDescription": "用于从相册选择个人头像照片",
+        "NSCameraUsageDescription": "用于扫描伴侣绑定二维码",
+        "NSPhotoLibraryUsageDescription": "用于从相册选择伴侣二维码图片进行识别",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         }
@@ -39,8 +39,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "允许访问相册以设置个人头像",
-          "cameraPermission": "允许使用相机拍摄个人头像"
+          "photosPermission": "允许访问相册以选择伴侣二维码图片进行识别",
+          "cameraPermission": "允许使用相机扫描伴侣绑定二维码"
         }
       ],
       [

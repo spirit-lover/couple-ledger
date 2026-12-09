@@ -46,9 +46,4 @@ export class UpdateProfileDto {
   @IsString({ message: '昵称格式不正确' })
   @MaxLength(32, { message: '昵称长度不能超过 32 个字符' })
   nickname?: string;
-
-  @IsOptional()
-  @IsString({ message: '头像地址格式不正确' })
-  @MaxLength(500, { message: '头像地址过长' })
-  avatarUrl?: string;
 }

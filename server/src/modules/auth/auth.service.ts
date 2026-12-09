@@ -208,7 +208,7 @@ export class AuthService {
   }
 
   /**
-   * 更新当前登录用户的昵称或头像
+   * 更新当前登录用户的显示昵称
    */
   async updateProfile(userId: string, dto: UpdateProfileDto) {
     const user = await this.userRepo.findOne({ where: { id: String(userId) } });
@@ -217,9 +217,6 @@ export class AuthService {
     }
     if (dto.nickname !== undefined && dto.nickname.trim()) {
       user.nickname = dto.nickname.trim();
-    }
-    if (dto.avatarUrl !== undefined) {
-      user.avatarUrl = dto.avatarUrl.trim() || null;
     }
     await this.userRepo.save(user);
     return this.buildUserProfile(String(user.id));

@@ -178,21 +178,22 @@ describe('Couple Ledger Backend Core Engine', () => {
         addOrderBy: jest.fn(() => mockQb),
         getMany: jest.fn(async () => {
           return mockBills.filter((b) => {
-            if (whereClause === 't.user_id = :myId') {
+            if (whereClause.includes('t.is_private = 0') && b.isPrivate) {
+              return false;
+            }
+            if (whereClause.startsWith('t.user_id = :myId')) {
               return b.userId === whereParams.myId;
             }
             if (whereClause.includes('t.user_id = :partnerId') && !whereClause.includes(':myId')) {
               return (
                 b.userId === whereParams.partnerId &&
-                b.coupleSpaceId === whereParams.spaceId &&
-                !b.isPrivate
+                b.coupleSpaceId === whereParams.spaceId
               );
             }
             return (
               b.userId === whereParams.myId ||
               (b.userId === whereParams.partnerId &&
-                b.coupleSpaceId === whereParams.spaceId &&
-                !b.isPrivate)
+                b.coupleSpaceId === whereParams.spaceId)
             );
           });
         }),
@@ -250,14 +251,10 @@ describe('Couple Ledger Backend Core Engine', () => {
       expect(allForUser1.items.map((i) => i.id)).toEqual(['1001', '1002']);
       expect(allForUser1.summary.totalExpense).toBe(108);
 
-      // 用户 2（私密账单记录人本人）查看 all：能完整看到包含自己私密账单在内的全部 3 笔（628 元）
+      // 用户 2（私密账单记录人本人）查看 all：未揭秘前也不计入常规合并总额，与用户 1 看到的 108 元完全一致不穿帮
       const allForUser2 = await txService.list('2', { viewScope: 'all' });
-      expect(allForUser2.items.map((i) => i.id)).toEqual([
-        '1001',
-        '1002',
-        '1003',
-      ]);
-      expect(allForUser2.summary.totalExpense).toBe(628);
+      expect(allForUser2.items.map((i) => i.id)).toEqual(['1001', '1002']);
+      expect(allForUser2.summary.totalExpense).toBe(108);
 
       // 用户 1 尝试通过账单 ID 直接请求伴侣的私密账单详情时，必须抛出 ForbiddenException
       await expect(txService.getDetail('1', '1003')).rejects.toThrow(

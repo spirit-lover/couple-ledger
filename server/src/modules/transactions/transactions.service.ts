@@ -463,9 +463,11 @@ export class TransactionsService {
 
     const qb = this.txRepo.createQueryBuilder('t');
 
-    // SQL 层强制执行三视角与惊喜私密账单隔离，绝不向伴侣暴露 is_private = 1 的记录
+    // SQL 层强制执行三视角与惊喜私密账单零破绽隔离：未揭秘的私密账单不进入常规流水与总额统计，仅在专属私密夹展示
     if (scope === 'mine' || !coupleSpace || !partner) {
-      qb.where('t.user_id = :myId', { myId: String(userId) });
+      qb.where('t.user_id = :myId AND t.is_private = 0', {
+        myId: String(userId),
+      });
     } else if (scope === 'partner') {
       qb.where(
         't.user_id = :partnerId AND t.couple_space_id = :spaceId AND t.is_private = 0',
@@ -476,7 +478,7 @@ export class TransactionsService {
       );
     } else {
       qb.where(
-        '(t.user_id = :myId OR (t.user_id = :partnerId AND t.couple_space_id = :spaceId AND t.is_private = 0))',
+        '((t.user_id = :myId OR (t.user_id = :partnerId AND t.couple_space_id = :spaceId)) AND t.is_private = 0)',
         {
           myId: String(userId),
           partnerId: String(partner.id),
@@ -554,6 +556,40 @@ export class TransactionsService {
         count: enriched.length,
       },
       items: enriched,
+    };
+  }
+
+  /**
+   * 查询当前用户尚未揭秘的惊喜私密账单列表（仅记录人本人可见，不计入常规总额防止核对穿帮）
+   */
+  async listPrivateVault(userId: string) {
+    const rawList = await this.txRepo.find({
+      where: {
+        userId: String(userId),
+        isPrivate: true,
+      },
+      order: { occurredAt: 'DESC', id: 'DESC' },
+    });
+    const items = await this.enrichTransactions(rawList, userId);
+
+    let totalExpenseCents = 0;
+    let totalIncomeCents = 0;
+    for (const tx of rawList) {
+      const c = toCents(tx.amount);
+      if (tx.type === 'EXPENSE') {
+        totalExpenseCents += c;
+      } else if (tx.type === 'REFUND') {
+        totalExpenseCents -= c;
+      } else if (tx.type === 'INCOME') {
+        totalIncomeCents += c;
+      }
+    }
+
+    return {
+      count: items.length,
+      totalExpense: fromCents(Math.max(0, totalExpenseCents)),
+      totalIncome: fromCents(totalIncomeCents),
+      items,
     };
   }
 

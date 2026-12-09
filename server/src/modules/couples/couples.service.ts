@@ -4,10 +4,22 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { DataSource, Repository } from 'typeorm';
-import { CoupleSpaceEntity, UserEntity } from '../../entities';
+import {
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import {
+  CoupleSpaceEntity,
+  TransactionEntity,
+  UserEntity,
+} from '../../entities';
 import { CoupleContextService } from './couple-context.service';
+
+export type SyncHistoryScope = 'ALL' | 'CURRENT_MONTH' | 'NONE';
 
 export class BindCoupleDto {
   @IsString({ message: '请输入有效的伴侣邀请码' })
@@ -22,6 +34,16 @@ export class BindCoupleDto {
   @IsString({ message: '共同空间名称格式不正确' })
   @MaxLength(64, { message: '空间名称不能超过 64 个字符' })
   spaceName?: string;
+
+  @IsOptional()
+  @IsIn(['ALL', 'CURRENT_MONTH', 'NONE'], { message: '历史账单同步范围无效' })
+  syncHistoryScope?: SyncHistoryScope;
+}
+
+export class SyncHistoryDto {
+  @IsOptional()
+  @IsIn(['ALL', 'CURRENT_MONTH'], { message: '历史账单同步范围无效' })
+  scope?: 'ALL' | 'CURRENT_MONTH';
 }
 
 export class UpdateCoupleSpaceDto {
@@ -104,18 +126,65 @@ export class CouplesService {
   }
 
   /**
-   * 通过伴侣 6 位邀请码或二维码载荷建立一对一情侣空间绑定
+   * 在事务内将双方绑定前尚未归属情侣空间的历史账单同步至当前空间（保留各自私密标记隔离）
+   */
+  private async syncHistoryTransactionsInTx(
+    manager: EntityManager,
+    memberIds: string[],
+    spaceId: string,
+    scope: 'ALL' | 'CURRENT_MONTH',
+  ): Promise<number> {
+    const qb = manager
+      .createQueryBuilder()
+      .update(TransactionEntity)
+      .set({ coupleSpaceId: String(spaceId) })
+      .where('user_id IN (:...memberIds) AND couple_space_id IS NULL', {
+        memberIds,
+      });
+
+    if (scope === 'CURRENT_MONTH') {
+      const now = new Date();
+      const monthStart = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        1,
+        0,
+        0,
+        0,
+        0,
+      );
+      qb.andWhere('occurred_at >= :monthStart', { monthStart });
+    }
+
+    const result = await qb.execute();
+    return result.affected || 0;
+  }
+
+  /**
+   * 兼容前端扫码与手动输入：剥离已知二维码前缀并归一化 6 位邀请码
+   */
+  private extractInviteCode(raw: string): string {
+    const cleaned = raw.trim().toUpperCase();
+    if (cleaned.startsWith(QR_INVITE_PREFIX)) {
+      return cleaned.slice(QR_INVITE_PREFIX.length).trim();
+    }
+    if (cleaned.startsWith('COUPLE-LEDGER://BIND/')) {
+      return cleaned.slice('COUPLE-LEDGER://BIND/'.length).trim();
+    }
+    return cleaned;
+  }
+
+  /**
+   * 通过伴侣 6 位邀请码或二维码载荷建立一对一情侣空间绑定，并按用户选择同步绑定前历史账单
    */
   async bindPartner(userId: string, dto: BindCoupleDto) {
-    const rawInput = dto.inviteCode.trim().toUpperCase();
-    // 兼容相机扫码得到的带前缀载荷与手动输入的纯邀请码
-    const normalizedCode = rawInput.startsWith(QR_INVITE_PREFIX)
-      ? rawInput.slice(QR_INVITE_PREFIX.length).trim()
-      : rawInput;
+    const normalizedCode = this.extractInviteCode(dto.inviteCode);
 
     if (!normalizedCode) {
       throw new BadRequestException('无效的伴侣邀请码');
     }
+
+    const syncScope: SyncHistoryScope = dto.syncHistoryScope ?? 'ALL';
 
     return this.dataSource.transaction(async (manager) => {
       const me = await manager.findOne(UserEntity, {
@@ -167,8 +236,38 @@ export class CouplesService {
       target.coupleSpaceId = String(savedSpace.id);
       await manager.save(UserEntity, [me, target]);
 
+      if (syncScope !== 'NONE') {
+        await this.syncHistoryTransactionsInTx(
+          manager,
+          [String(me.id), String(target.id)],
+          String(savedSpace.id),
+          syncScope,
+        );
+      }
+
       return this.getCoupleInfo(String(me.id));
     });
+  }
+
+  /**
+   * 为已绑定情侣补同步绑定前的历史未归属账单至当前情侣空间
+   */
+  async syncHistory(userId: string, scope: 'ALL' | 'CURRENT_MONTH' = 'ALL') {
+    const { user, coupleSpace, partner } =
+      await this.coupleContext.getContext(userId);
+    if (!coupleSpace || !partner) {
+      throw new BadRequestException('当前尚未绑定情侣空间');
+    }
+
+    const syncedCount = await this.dataSource.transaction(async (manager) =>
+      this.syncHistoryTransactionsInTx(
+        manager,
+        [String(user.id), String(partner.id)],
+        String(coupleSpace.id),
+        scope,
+      ),
+    );
+    return { syncedCount };
   }
 
   /**

@@ -13,10 +13,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InjectRepository, TypeOrmModule } from '@nestjs/typeorm';
 import { Response } from 'express';
-import * as fs from 'fs';
 import * as iconv from 'iconv-lite';
-import { diskStorage } from 'multer';
-import * as path from 'path';
 import { DataSource, In, Repository } from 'typeorm';
 import {
   AuthUserPayload,
@@ -32,11 +29,6 @@ import { CouplesModule } from '../couples/couples.module';
 import { QueryTransactionsDto } from '../transactions/dto/transaction.dto';
 import { TransactionsModule } from '../transactions/transactions.module';
 import { TransactionsService } from '../transactions/transactions.service';
-
-const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
-if (!fs.existsSync(UPLOAD_DIR)) {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-}
 
 interface ParsedExternalBillRow {
   source: ExternalBillSource;
@@ -410,33 +402,6 @@ export class ImportExportService {
 @Controller()
 export class ImportExportController {
   constructor(private readonly importExportService: ImportExportService) {}
-
-  /**
-   * 上传账单小票/凭证图片并返回静态访问相对路径
-   */
-  @Post('uploads/image')
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: diskStorage({
-        destination: UPLOAD_DIR,
-        filename: (_req, file, cb) => {
-          const ext = path.extname(file.originalname || '.jpg') || '.jpg';
-          const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
-          cb(null, unique);
-        },
-      }),
-      limits: { fileSize: 8 * 1024 * 1024 },
-    }),
-  )
-  uploadImage(@UploadedFile() file?: Express.Multer.File) {
-    if (!file) {
-      throw new BadRequestException('请选择需要上传的图片文件');
-    }
-    return {
-      url: `/uploads/${file.filename}`,
-      filename: file.filename,
-    };
-  }
 
   /**
    * 上传并批量导入微信/支付宝 CSV 账单
