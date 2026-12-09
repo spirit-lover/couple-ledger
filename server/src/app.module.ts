@@ -15,7 +15,6 @@ import { BudgetsModule } from './modules/budgets/budgets.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { CouplesModule } from './modules/couples/couples.module';
 import { ImportExportModule } from './modules/import-export/import-export.module';
-import { InteractionsModule } from './modules/interactions/interactions.module';
 import { RecurringModule } from './modules/recurring/recurring.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SettlementsModule } from './modules/settlements/settlements.module';
@@ -57,7 +56,6 @@ export class HealthController {
     CouplesModule,
     CategoriesModule,
     TransactionsModule,
-    InteractionsModule,
     SettlementsModule,
     BudgetsModule,
     RecurringModule,

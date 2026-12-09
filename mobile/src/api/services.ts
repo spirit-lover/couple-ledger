@@ -12,7 +12,6 @@ import {
   TransactionOwnership,
   TransactionType,
   TransactionsListResponse,
-  UnreadInteractionsResponse,
   UserProfile,
   ViewScope,
 } from '../types/api';
@@ -79,20 +78,7 @@ export const categoriesApi = {
 };
 
 /**
- * 情侣账单未读互动消息与一键已读接口集合
- */
-export const interactionsApi = {
-  getUnread: () =>
-    httpClient.get<any, UnreadInteractionsResponse>('/interactions/unread'),
-  markRead: (transactionId?: string) =>
-    httpClient.post<any, UnreadInteractionsResponse>(
-      '/interactions/mark-read',
-      transactionId ? { transactionId } : {},
-    ),
-};
-
-/**
- * 账单核心记账、三视角查询、日历视图、互动与私密切换接口集合
+ * 账单核心记账、三视角查询、日历视图与私密切换接口集合
  */
 export const transactionsApi = {
   list: (params: {
@@ -153,21 +139,6 @@ export const transactionsApi = {
   remove: (id: string) =>
     httpClient.delete<any, { deleted: boolean; id: string }>(
       `/transactions/${id}`,
-    ),
-
-  toggleReaction: (id: string, emoji: string) =>
-    httpClient.post<any, TransactionItem>(`/transactions/${id}/reactions`, {
-      emoji,
-    }),
-
-  addComment: (id: string, content: string) =>
-    httpClient.post<any, TransactionItem>(`/transactions/${id}/comments`, {
-      content,
-    }),
-
-  removeComment: (commentId: string) =>
-    httpClient.delete<any, TransactionItem>(
-      `/transactions/comments/${commentId}`,
     ),
 };
 

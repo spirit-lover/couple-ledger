@@ -11,7 +11,7 @@ interface TransactionCardProps {
 
 /**
  * 单笔账单流水行组件（React.memo 减少列表无效重绘）：
- * 清晰呈现收支分类、记录人归属徽标、共同/AA/私密标签及伴侣互动摘要
+ * 清晰呈现收支分类、记录人归属徽标及共同/AA/私密标签
  */
 export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
   ({ item, onPress }) => {
@@ -122,28 +122,6 @@ export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
             {timeStr}
             {item.note ? ` · ${item.note}` : ''}
           </Text>
-
-          {item.reactions.length > 0 || item.commentCount > 0 ? (
-            <View style={styles.interactionRow}>
-              {item.reactions.length > 0 ? (
-                <Text
-                  style={[
-                    styles.interactionText,
-                    { color: colors.textSecondary },
-                  ]}
-                >
-                  {item.reactions.map((r) => r.emoji).join(' ')}
-                </Text>
-              ) : null}
-              {item.commentCount > 0 ? (
-                <Text
-                  style={[styles.interactionText, { color: colors.textMuted }]}
-                >
-                  💬 {item.commentCount}条留言
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.right}>
@@ -219,15 +197,6 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
     marginTop: 4,
-  },
-  interactionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 5,
-  },
-  interactionText: {
-    fontSize: 12,
   },
   right: {
     alignItems: 'flex-end',

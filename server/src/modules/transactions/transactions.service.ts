@@ -5,13 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { fromCents, toCents } from '../../common/utils/transformers';
 import {
   CategoryEntity,
-  TransactionCommentEntity,
   TransactionEntity,
-  TransactionReactionEntity,
   UserEntity,
 } from '../../entities';
 import { CoupleContextService } from '../couples/couple-context.service';
@@ -36,10 +34,6 @@ export class TransactionsService {
     private readonly catRepo: Repository<CategoryEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
-    @InjectRepository(TransactionReactionEntity)
-    private readonly reactionRepo: Repository<TransactionReactionEntity>,
-    @InjectRepository(TransactionCommentEntity)
-    private readonly commentRepo: Repository<TransactionCommentEntity>,
   ) {}
 
   /**
@@ -290,12 +284,6 @@ export class TransactionsService {
       }
 
       await this.applyRefundEffect(manager, existing, -1);
-      await manager.delete(TransactionReactionEntity, {
-        transactionId: String(txId),
-      });
-      await manager.delete(TransactionCommentEntity, {
-        transactionId: String(txId),
-      });
       await manager.remove(TransactionEntity, existing);
       return { deleted: true, id: String(txId) };
     });
@@ -348,7 +336,7 @@ export class TransactionsService {
   }
 
   /**
-   * 批量富化账单关联的记录人、分类及点赞评论摘要信息，全部 ID 保持字符串输出
+   * 批量富化账单关联的记录人与分类信息，全部 ID 保持字符串输出
    */
   async enrichTransactions(list: TransactionEntity[], currentUserId: string) {
     if (list.length === 0) {
@@ -359,41 +347,23 @@ export class TransactionsService {
     const catIds = Array.from(
       new Set(list.map((t) => t.categoryId).filter(Boolean) as string[]),
     );
-    const txIds = list.map((t) => String(t.id));
 
-    const [users, cats, reactions, comments] = await Promise.all([
+    const [users, cats] = await Promise.all([
       userIds.length
         ? this.userRepo.find({ where: { id: In(userIds) } })
         : Promise.resolve([]),
       catIds.length
         ? this.catRepo.find({ where: { id: In(catIds) } })
         : Promise.resolve([]),
-      this.reactionRepo.find({ where: { transactionId: In(txIds) } }),
-      this.commentRepo.find({ where: { transactionId: In(txIds) } }),
     ]);
 
     const userMap = new Map(users.map((u) => [String(u.id), u]));
     const catMap = new Map(cats.map((c) => [String(c.id), c]));
 
-    const reactionGroup = new Map<string, TransactionReactionEntity[]>();
-    for (const r of reactions) {
-      const key = String(r.transactionId);
-      const arr = reactionGroup.get(key) || [];
-      arr.push(r);
-      reactionGroup.set(key, arr);
-    }
-
-    const commentCountMap = new Map<string, number>();
-    for (const c of comments) {
-      const key = String(c.transactionId);
-      commentCountMap.set(key, (commentCountMap.get(key) || 0) + 1);
-    }
-
     return list.map((tx) => {
       const uid = String(tx.userId);
       const u = userMap.get(uid);
       const cat = tx.categoryId ? catMap.get(String(tx.categoryId)) : null;
-      const txReactions = reactionGroup.get(String(tx.id)) || [];
 
       return {
         id: String(tx.id),
@@ -430,12 +400,6 @@ export class TransactionsService {
         occurredAt: tx.occurredAt,
         note: tx.note,
         tags: tx.tags || [],
-        reactions: txReactions.map((r) => ({
-          id: String(r.id),
-          userId: String(r.userId),
-          emoji: r.emoji,
-        })),
-        commentCount: commentCountMap.get(String(tx.id)) || 0,
         createdAt: tx.createdAt,
       };
     });
@@ -656,7 +620,7 @@ export class TransactionsService {
   }
 
   /**
-   * 获取单笔账单完整详情（含所有互动表情与完整评论留言），严格校验情侣可见性与私密保护
+   * 获取单笔账单完整详情，严格校验情侣可见性与私密保护
    */
   async getDetail(userId: string, txId: string) {
     const tx = await this.txRepo.findOne({ where: { id: String(txId) } });
@@ -678,56 +642,9 @@ export class TransactionsService {
       if (!canPartnerView) {
         throw new ForbiddenException('无权查看该笔账单');
       }
-    } else {
-      // 记录人本人打开账单详情时，自动消掉该笔账单下他人产生的未读互动红点
-      await Promise.all([
-        this.reactionRepo.update(
-          {
-            transactionId: String(tx.id),
-            userId: Not(String(userId)),
-            isRead: false,
-          },
-          { isRead: true },
-        ),
-        this.commentRepo.update(
-          {
-            transactionId: String(tx.id),
-            userId: Not(String(userId)),
-            isRead: false,
-          },
-          { isRead: true },
-        ),
-      ]);
     }
 
     const [enriched] = await this.enrichTransactions([tx], userId);
-    const comments = await this.commentRepo.find({
-      where: { transactionId: String(tx.id) },
-      order: { createdAt: 'ASC', id: 'ASC' },
-    });
-
-    const commentUserIds = Array.from(
-      new Set(comments.map((c) => String(c.userId))),
-    );
-    const commentUsers = commentUserIds.length
-      ? await this.userRepo.find({ where: { id: In(commentUserIds) } })
-      : [];
-    const cuMap = new Map(commentUsers.map((u) => [String(u.id), u]));
-
-    return {
-      ...enriched,
-      comments: comments.map((c) => {
-        const author = cuMap.get(String(c.userId));
-        return {
-          id: String(c.id),
-          userId: String(c.userId),
-          nickname: author?.nickname || '用户',
-          avatarUrl: author?.avatarUrl || null,
-          isMine: String(c.userId) === String(userId),
-          content: c.content,
-          createdAt: c.createdAt,
-        };
-      }),
-    };
+    return enriched;
   }
 }

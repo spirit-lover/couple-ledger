@@ -51,43 +51,6 @@ export interface CategoryItem {
   sortOrder: number;
 }
 
-export interface ReactionItem {
-  id: string;
-  userId: string;
-  emoji: string;
-}
-
-export interface CommentItem {
-  id: string;
-  userId: string;
-  nickname: string;
-  avatarUrl: string | null;
-  isMine: boolean;
-  content: string;
-  createdAt: string;
-}
-
-export interface InteractionFeedItem {
-  id: string;
-  kind: 'REACTION' | 'COMMENT';
-  transactionId: string;
-  actorId: string;
-  actorNickname: string;
-  emoji: string | null;
-  content: string | null;
-  billCategoryName: string;
-  billCategoryIcon: string;
-  billAmount: number;
-  billNote: string;
-  isRead: boolean;
-  createdAt: string;
-}
-
-export interface UnreadInteractionsResponse {
-  unreadCount: number;
-  items: InteractionFeedItem[];
-}
-
 export interface TransactionItem {
   id: string;
   userId: string;
@@ -117,9 +80,6 @@ export interface TransactionItem {
   occurredAt: string;
   note: string;
   tags: string[];
-  reactions: ReactionItem[];
-  commentCount: number;
-  comments?: CommentItem[];
   createdAt: string;
 }
 

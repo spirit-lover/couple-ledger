@@ -16,9 +16,7 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import {
   CategoryEntity,
-  TransactionCommentEntity,
   TransactionEntity,
-  TransactionReactionEntity,
   UserEntity,
 } from '../../entities';
 import { CouplesModule } from '../couples/couples.module';
@@ -103,8 +101,6 @@ export class TransactionsController {
       TransactionEntity,
       CategoryEntity,
       UserEntity,
-      TransactionReactionEntity,
-      TransactionCommentEntity,
     ]),
   ],
   controllers: [TransactionsController],

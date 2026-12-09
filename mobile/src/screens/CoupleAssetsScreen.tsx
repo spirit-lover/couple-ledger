@@ -27,7 +27,6 @@ import {
 import {
   authApi,
   couplesApi,
-  interactionsApi,
   settlementsApi,
 } from '../api/services';
 import { DatePickerModal } from '../components/DatePickerModal';
@@ -37,7 +36,6 @@ import { useAppTheme } from '../theme/theme';
 import {
   CoupleInfoResponse,
   SettlementSummaryResponse,
-  UnreadInteractionsResponse,
 } from '../types/api';
 import { formatMoney } from '../utils/calculator';
 
@@ -55,7 +53,7 @@ function parseInviteCodeFromQr(raw: string): string {
 
 /**
  * 情侣空间中心页：
- * 聚焦情侣一对一绑定（支持输码、扫码与相册识码、历史账单同步）、伴侣账单互动动态及共同消费 AA 平账中心（含待结算明细与平账历史）
+ * 聚焦情侣一对一绑定（支持输码、扫码与相册识码、历史账单同步）及共同消费 AA 平账中心（含待结算明细与平账历史）
  */
 export const CoupleAssetsScreen: React.FC = () => {
   const colors = useAppTheme();
@@ -73,8 +71,6 @@ export const CoupleAssetsScreen: React.FC = () => {
   const [coupleInfo, setCoupleInfo] = useState<CoupleInfoResponse | null>(null);
   const [settlement, setSettlement] =
     useState<SettlementSummaryResponse | null>(null);
-  const [interactionFeed, setInteractionFeed] =
-    useState<UnreadInteractionsResponse>({ unreadCount: 0, items: [] });
 
   // 情侣绑定与纪念日编辑状态
   const [partnerCodeInput, setPartnerCodeInput] = useState('');
@@ -100,14 +96,12 @@ export const CoupleAssetsScreen: React.FC = () => {
       setRefreshing(true);
     }
     try {
-      const [cp, st, feed] = await Promise.all([
+      const [cp, st] = await Promise.all([
         couplesApi.getInfo(),
         settlementsApi.summary(),
-        interactionsApi.getUnread(),
       ]);
       setCoupleInfo(cp);
       setSettlement(st);
-      setInteractionFeed(feed);
     } catch {
       // 拦截器已提示
     } finally {
@@ -640,148 +634,7 @@ export const CoupleAssetsScreen: React.FC = () => {
           )}
         </View>
 
-        {/* 2. 情侣账单点赞与评论互动消息动态卡片 */}
-        {coupleInfo?.isBound ? (
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.headerBetween}>
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-              >
-                <Text
-                  style={[
-                    styles.cardTitle,
-                    { color: colors.textPrimary, marginBottom: 0 },
-                  ]}
-                >
-                  💌 账单互动动态
-                </Text>
-                {interactionFeed.unreadCount > 0 ? (
-                  <View
-                    style={{
-                      backgroundColor: colors.expense,
-                      borderRadius: 10,
-                      paddingHorizontal: 8,
-                      paddingVertical: 2,
-                    }}
-                  >
-                    <Text
-                      style={{ color: '#FFF', fontSize: 11, fontWeight: '800' }}
-                    >
-                      {interactionFeed.unreadCount} 条未读
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-
-              {interactionFeed.unreadCount > 0 ? (
-                <Pressable
-                  onPress={async () => {
-                    try {
-                      const next = await interactionsApi.markRead();
-                      setInteractionFeed(next);
-                      showToast('已全部标记为已读', 'success');
-                    } catch {
-                      // 拦截器已提示
-                    }
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      color: colors.primary,
-                      fontWeight: '700',
-                    }}
-                  >
-                    全部已读
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-
-            {interactionFeed.items.length === 0 ? (
-              <Text
-                style={{
-                  fontSize: 13,
-                  color: colors.textMuted,
-                  paddingVertical: 10,
-                }}
-              >
-                伴侣给你的账单发送表情或留言后，会在这里第一时间提醒你～
-              </Text>
-            ) : (
-              <View style={{ gap: 8, marginTop: 8 }}>
-                {interactionFeed.items.slice(0, 6).map((item) => (
-                  <Pressable
-                    key={item.id}
-                    onPress={() =>
-                      navigation.navigate('TransactionDetail', {
-                        transactionId: item.transactionId,
-                      })
-                    }
-                    style={[
-                      styles.feedItem,
-                      {
-                        backgroundColor: item.isRead
-                          ? colors.surfaceMuted
-                          : colors.primarySoft,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 14,
-                          fontWeight: '700',
-                          color: colors.textPrimary,
-                          flex: 1,
-                        }}
-                        numberOfLines={1}
-                      >
-                        {!item.isRead ? '🔴 ' : ''}
-                        {item.actorNickname}{' '}
-                        {item.kind === 'REACTION'
-                          ? `回应了表情 ${item.emoji}`
-                          : `留言: “${item.content}”`}
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          color: colors.primary,
-                          fontWeight: '700',
-                        }}
-                      >
-                        查看 ›
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: colors.textMuted,
-                        marginTop: 4,
-                      }}
-                    >
-                      账单：{item.billCategoryIcon} {item.billCategoryName}{' '}
-                      {formatMoney(item.billAmount)}
-                      {item.billNote ? ` · ${item.billNote}` : ''}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </View>
-        ) : null}
-
-        {/* 3. AA 垫付与一键平账中心（含待结算明细与平账历史记录） */}
+        {/* 2. AA 垫付与一键平账中心（含待结算明细与平账历史记录） */}
         {settlement?.isBound ? (
           <View
             style={[
@@ -1292,10 +1145,6 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  feedItem: {
-    padding: 12,
-    borderRadius: 12,
   },
   aaSummaryBox: {
     borderRadius: 14,

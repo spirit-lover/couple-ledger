@@ -38,8 +38,6 @@ describe('Couple Ledger Backend Core Engine', () => {
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
-      {} as any,
     );
 
     it('关联退款应当累计冲抵原支出已退金额并拦截超过原支出的超额退款', async () => {
@@ -226,8 +224,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         {} as any,
         coupleContext as any,
         txRepo as any,
-        emptyRepo as any,
-        emptyRepo as any,
         emptyRepo as any,
         emptyRepo as any,
       );

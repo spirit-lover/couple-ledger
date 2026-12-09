@@ -19,11 +19,9 @@ import { useAppTheme } from '../theme/theme';
 import { TransactionItem } from '../types/api';
 import { formatMoney } from '../utils/calculator';
 
-const EMOJI_OPTIONS = ['❤️', '👍', '😂', '🎉', '🥺', '🧋'];
-
 /**
- * 账单详情、情侣互动留言与关联退款页面：
- * 支持查看小票照片、发送表情点赞、评论讨论、一键公开惊喜私密账单及发起关联退款冲抵
+ * 账单详情与关联退款页面：
+ * 支持查看账单明细、一键公开惊喜私密账单、编辑/删除及发起关联退款冲抵
  */
 export const TransactionDetailScreen: React.FC = () => {
   const colors = useAppTheme();
@@ -32,12 +30,10 @@ export const TransactionDetailScreen: React.FC = () => {
   const route = useRoute<any>();
   const transactionId = String(route.params?.transactionId || '');
 
-  const currentUserId = useAuthStore((s) => s.user?.id);
   const bumpDataVersion = useAuthStore((s) => s.bumpDataVersion);
 
   const [detail, setDetail] = useState<TransactionItem | null>(null);
   const [loading, setLoading] = useState(true);
-  const [commentText, setCommentText] = useState('');
 
   const [refundModalVisible, setRefundModalVisible] = useState(false);
   const [refundAmountStr, setRefundAmountStr] = useState('');
@@ -58,39 +54,6 @@ export const TransactionDetailScreen: React.FC = () => {
   useEffect(() => {
     loadDetail();
   }, [loadDetail]);
-
-  /**
-   * 切换或取消表情反应
-   */
-  const handleToggleEmoji = async (emoji: string) => {
-    if (!detail) return;
-    try {
-      const updated = await transactionsApi.toggleReaction(detail.id, emoji);
-      setDetail(updated);
-      bumpDataVersion();
-    } catch {
-      // 拦截器已提示
-    }
-  };
-
-  /**
-   * 发送评论留言，成功后清空输入框，失败保留草稿（并发防重由公共请求层拦截）
-   */
-  const handleSendComment = async () => {
-    if (!detail) return;
-    if (!commentText.trim()) {
-      showToast('请输入留言内容', 'error');
-      return;
-    }
-    try {
-      const updated = await transactionsApi.addComment(detail.id, commentText);
-      setDetail(updated);
-      setCommentText('');
-      bumpDataVersion();
-    } catch {
-      // 保留未发出的评论草稿
-    }
-  };
 
   /**
    * 一键切换惊喜私密账单对伴侣的可见性
@@ -388,121 +351,6 @@ export const TransactionDetailScreen: React.FC = () => {
             </View>
           ) : null}
         </View>
-
-        {/* 情侣表情点赞与评论留言互动区 */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-            💬 情侣账单互动
-          </Text>
-
-          <View style={styles.emojiBar}>
-            {EMOJI_OPTIONS.map((em) => {
-              const myClicked = detail.reactions.some(
-                (r) => r.userId === currentUserId && r.emoji === em,
-              );
-              return (
-                <Pressable
-                  key={em}
-                  onPress={() => handleToggleEmoji(em)}
-                  style={[
-                    styles.emojiBtn,
-                    {
-                      backgroundColor: myClicked
-                        ? colors.primarySoft
-                        : colors.surfaceMuted,
-                      borderColor: myClicked ? colors.primary : 'transparent',
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 18 }}>{em}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {detail.comments && detail.comments.length > 0 ? (
-            <View style={styles.commentList}>
-              {detail.comments.map((cm) => (
-                <View
-                  key={cm.id}
-                  style={[
-                    styles.commentItem,
-                    { backgroundColor: colors.surfaceMuted },
-                  ]}
-                >
-                  <View style={styles.commentHead}>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: cm.isMine
-                          ? colors.primary
-                          : colors.partnerAccent,
-                      }}
-                    >
-                      {cm.nickname}
-                    </Text>
-                    {cm.isMine ? (
-                      <Pressable
-                        onPress={async () => {
-                          try {
-                            const next = await transactionsApi.removeComment(
-                              cm.id,
-                            );
-                            setDetail(next);
-                            bumpDataVersion();
-                          } catch {
-                            // 拦截器已提示
-                          }
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                          删除
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  <Text style={{ color: colors.textPrimary, fontSize: 13 }}>
-                    {cm.content}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: 10 }}>
-              还没有留言，给 TA 的这笔账单留句悄悄话吧～
-            </Text>
-          )}
-
-          <View style={styles.commentInputRow}>
-            <TextInput
-              value={commentText}
-              onChangeText={setCommentText}
-              placeholder="写下你的互动留言..."
-              placeholderTextColor={colors.textMuted}
-              style={[
-                styles.commentInput,
-                {
-                  backgroundColor: colors.surfaceMuted,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-            <Pressable
-              onPress={handleSendComment}
-              style={[styles.sendBtn, { backgroundColor: colors.primary }]}
-            >
-              <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 13 }}>
-                发送
-              </Text>
-            </Pressable>
-          </View>
-        </View>
       </ScrollView>
 
       {/* 关联退款弹窗 */}
@@ -642,50 +490,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     marginBottom: 12,
-  },
-  emojiBar: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
-  },
-  emojiBtn: {
-    width: 42,
-    height: 38,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  commentList: {
-    gap: 8,
-    marginBottom: 12,
-  },
-  commentItem: {
-    padding: 10,
-    borderRadius: 10,
-  },
-  commentHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 3,
-  },
-  commentInputRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  commentInput: {
-    flex: 1,
-    height: 40,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    fontSize: 13,
-  },
-  sendBtn: {
-    paddingHorizontal: 16,
-    height: 40,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modalBackdrop: {
     flex: 1,
