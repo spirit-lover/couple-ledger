@@ -17,7 +17,7 @@ interface ApiEnvelope<T = unknown> {
  * 4. 统一解包后端 data 并对失败请求执行单次 Toast 提示，页面层无需重复弹窗。
  */
 export const httpClient = axios.create({
-  timeout: 15000,
+  timeout: 30000,
 });
 
 const inflightWriteKeys = new Set<string>();

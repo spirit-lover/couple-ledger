@@ -9,7 +9,7 @@ import { Public } from './common/decorators/public.decorator';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
-import { ALL_ENTITIES } from './entities';
+import { buildTypeOrmOptions } from './database-config';
 import { AuthModule } from './modules/auth/auth.module';
 import { BudgetsModule } from './modules/budgets/budgets.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -38,7 +38,10 @@ export class HealthController {
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['.env', '.env.example'],
+      envFilePath:
+        process.env.NODE_ENV === 'production'
+          ? ['.env']
+          : ['.env', '.env.example'],
     }),
     ScheduleModule.forRoot(),
     ServeStaticModule.forRoot({
@@ -48,23 +51,7 @@ export class HealthController {
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'mysql',
-        host: config.get<string>('DB_HOST') || '127.0.0.1',
-        port: Number(config.get<string>('DB_PORT') || 3306),
-        username: config.get<string>('DB_USERNAME') || 'root',
-        password: config.get<string>('DB_PASSWORD') || 'root',
-        database: config.get<string>('DB_DATABASE') || 'couple_ledger',
-        entities: ALL_ENTITIES,
-        synchronize:
-          (config.get<string>('DB_SYNCHRONIZE') || 'true') === 'true',
-        charset: 'utf8mb4',
-        bigNumberStrings: true,
-        supportBigNumbers: true,
-        extra: {
-          allowPublicKeyRetrieval: true,
-        },
-      }),
+      useFactory: (config: ConfigService) => buildTypeOrmOptions(config),
     }),
     AuthModule,
     CouplesModule,
