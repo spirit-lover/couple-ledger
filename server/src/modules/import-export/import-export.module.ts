@@ -19,6 +19,7 @@ import {
   AuthUserPayload,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { parseDateTimeInput } from '../../common/utils/date-time';
 import {
   CategoryEntity,
   ExternalBillSource,
@@ -162,7 +163,8 @@ export class ImportExportService {
         continue;
       }
 
-      const dt = new Date((cols[idxTime] || '').trim());
+      // 微信/支付宝导出的 CSV 交易时间不带时区，统一按北京时间 (+08:00) 解析避免 UTC 容器偏移
+      const dt = parseDateTimeInput(cols[idxTime] || '');
       if (Number.isNaN(dt.getTime())) {
         continue;
       }

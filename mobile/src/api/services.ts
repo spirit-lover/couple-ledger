@@ -1,4 +1,5 @@
 import {
+  AppVersionCheckResponse,
   AuthResponse,
   BudgetOverviewResponse,
   CalendarResponse,
@@ -254,4 +255,22 @@ export const importExportApi = {
         params: { ...params, format: 'json' },
       },
     ),
+};
+
+/**
+ * 应用版本更新检查接口集合
+ */
+export const appVersionApi = {
+  check: (params: {
+    platform: 'android' | 'ios' | 'web';
+    currentVersion: string;
+    silentError?: boolean;
+  }) =>
+    httpClient.get<any, AppVersionCheckResponse>('/app/version', {
+      params: {
+        platform: params.platform,
+        currentVersion: params.currentVersion,
+      },
+      ...(params.silentError ? ({ _silentError: true } as any) : {}),
+    }),
 };

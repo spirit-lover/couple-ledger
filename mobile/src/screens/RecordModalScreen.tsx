@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -30,27 +31,16 @@ import {
   formatMoney,
   hasPendingOperator,
 } from '../utils/calculator';
+import { buildLocalDateTimeIso, formatLocalDateStr } from '../utils/date';
 
 const QUICK_TAGS = ['日常', '约会', '纪念日', '旅行', '囤货', '人情'];
-
-/**
- * 格式化本地日期为 YYYY-MM-DD
- */
-function getLocalDateStr(offsetDays = 0): string {
-  const dt = new Date();
-  dt.setDate(dt.getDate() + offsetDays);
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 /**
  * 将 YYYY-MM-DD 转换为友好的胶囊展示标签（今天 / 昨天 / MM月DD日）
  */
 function formatDateChipLabel(dateStr: string): string {
-  const today = getLocalDateStr(0);
-  const yesterday = getLocalDateStr(-1);
+  const today = formatLocalDateStr(new Date(), 0);
+  const yesterday = formatLocalDateStr(new Date(), -1);
   if (dateStr === today) return '今天';
   if (dateStr === yesterday) return '昨天';
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -101,12 +91,13 @@ export const RecordModalScreen: React.FC = () => {
   const [tags, setTags] = useState<string[]>(editingTx?.tags || []);
   const [occurredDate, setOccurredDate] = useState<string>(
     editingTx?.occurredAt
-      ? editingTx.occurredAt.slice(0, 10)
-      : getLocalDateStr(0),
+      ? formatLocalDateStr(editingTx.occurredAt)
+      : formatLocalDateStr(),
   );
 
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [systemKeyboardVisible, setSystemKeyboardVisible] = useState(false);
+  const [loadingCategories, setLoadingCategories] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   // 监听系统软键盘显隐：系统键盘弹起时自动隐藏内置数字键盘，彻底消除双键盘冲突与生硬跳动
@@ -129,6 +120,7 @@ export const RecordModalScreen: React.FC = () => {
 
   useEffect(() => {
     const loadCategories = async () => {
+      setLoadingCategories(true);
       try {
         const catList = await categoriesApi.list();
         setCategories(catList);
@@ -138,6 +130,8 @@ export const RecordModalScreen: React.FC = () => {
         }
       } catch {
         // 统一拦截器已提示错误
+      } finally {
+        setLoadingCategories(false);
       }
     };
     loadCategories();
@@ -210,11 +204,11 @@ export const RecordModalScreen: React.FC = () => {
       return;
     }
 
-    const now = new Date();
-    const timeSuffix = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-    const occurredAtIso = /^\d{4}-\d{2}-\d{2}$/.test(occurredDate.trim())
-      ? `${occurredDate.trim()}T${timeSuffix}`
-      : now.toISOString();
+    // 统一生成带 Z 后缀的标准 UTC ISO 时间戳；编辑账单时保留原有时分秒避免意外改写发生时刻
+    const referenceTime = editingTx?.occurredAt
+      ? new Date(editingTx.occurredAt)
+      : new Date();
+    const occurredAtIso = buildLocalDateTimeIso(occurredDate, referenceTime);
 
     const effectiveNeedAa =
       type === 'EXPENSE' && ownership === 'SHARED' && !isPrivate
@@ -364,45 +358,54 @@ export const RecordModalScreen: React.FC = () => {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.catGrid}>
-            {filteredCategories.map((cat) => {
-              const selected = cat.id === (categoryId || selectedCategory?.id);
-              return (
-                <Pressable
-                  key={cat.id}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setCategoryId(cat.id);
-                  }}
-                  style={styles.catCell}
-                >
-                  <View
-                    style={[
-                      styles.catIconBox,
-                      {
-                        backgroundColor: selected ? accentColor : colors.surface,
-                        borderColor: selected ? accentColor : colors.border,
-                      },
-                    ]}
+          {loadingCategories && filteredCategories.length === 0 ? (
+            <View style={styles.catLoadingBox}>
+              <ActivityIndicator size="small" color={accentColor} />
+              <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 8 }}>
+                加载收支分类中...
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.catGrid}>
+              {filteredCategories.map((cat) => {
+                const selected = cat.id === (categoryId || selectedCategory?.id);
+                return (
+                  <Pressable
+                    key={cat.id}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setCategoryId(cat.id);
+                    }}
+                    style={styles.catCell}
                   >
-                    <Text style={styles.catEmoji}>{cat.icon}</Text>
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.catName,
-                      {
-                        color: selected ? accentColor : colors.textSecondary,
-                        fontWeight: selected ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {cat.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <View
+                      style={[
+                        styles.catIconBox,
+                        {
+                          backgroundColor: selected ? accentColor : colors.surface,
+                          borderColor: selected ? accentColor : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.catEmoji}>{cat.icon}</Text>
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.catName,
+                        {
+                          color: selected ? accentColor : colors.textSecondary,
+                          fontWeight: selected ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {cat.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </ScrollView>
 
         {/* 底部紧凑属性与备注工具栏（紧贴数字键盘或系统键盘上方） */}
@@ -705,6 +708,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 14,
     paddingBottom: 16,
+  },
+  catLoadingBox: {
+    paddingVertical: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   catGrid: {
     flexDirection: 'row',

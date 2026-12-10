@@ -38,3 +38,13 @@ services:
         generateValue: true
       - key: JWT_REFRESH_EXPIRES_IN
         value: 30d
+      - key: APP_LATEST_VERSION
+        value: "1.0.0"
+      - key: APP_MIN_SUPPORTED_VERSION
+        value: "1.0.0"
+      - key: APP_ANDROID_DOWNLOAD_URL
+        value: "https://github.com/spirit-lover/couple-ledger/releases/latest"
+      - key: APP_IOS_DOWNLOAD_URL
+        value: "https://github.com/spirit-lover/couple-ledger/releases/latest"
+      - key: APP_RELEASE_NOTES
+        value: "优化记账体验与已知问题修复"

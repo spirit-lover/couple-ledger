@@ -23,6 +23,7 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import {
+  appVersionApi,
   authApi,
   budgetsApi,
   categoriesApi,
@@ -30,11 +31,14 @@ import {
   recurringApi,
   transactionsApi,
 } from '../api/services';
+import { LoadingOverlay } from '../components/LoadingOverlay';
+import { UpdateModal } from '../components/UpdateModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { ThemeMode, useSettingsStore } from '../store/useSettingsStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
 import {
+  AppVersionCheckResponse,
   BudgetOverviewResponse,
   CategoryItem,
   RecurringRuleItem,
@@ -42,6 +46,8 @@ import {
   TransactionOwnership,
 } from '../types/api';
 import { formatMoney, getCurrentYearMonth } from '../utils/calculator';
+import { formatLocalDateStr } from '../utils/date';
+import { APP_VERSION } from '../utils/version';
 
 const QUICK_REMINDER_TIMES = [
   { label: '20:00', hour: 20, minute: 0 },
@@ -131,6 +137,18 @@ export const ProfileScreen: React.FC = () => {
   const [serverUrlDraft, setServerUrlDraft] = useState(apiBaseUrl);
 
   const [busyIo, setBusyIo] = useState(false);
+  const [loadingMeta, setLoadingMeta] = useState(true);
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [savingRecurring, setSavingRecurring] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [actionLoadingText, setActionLoadingText] = useState<string | null>(
+    null,
+  );
+  const [updateInfo, setUpdateInfo] = useState<AppVersionCheckResponse | null>(
+    null,
+  );
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -143,6 +161,7 @@ export const ProfileScreen: React.FC = () => {
   );
 
   const loadMeta = useCallback(async () => {
+    setLoadingMeta(true);
     try {
       const [bgt, rec, cats, vault] = await Promise.all([
         budgetsApi.getOverview(currentYm),
@@ -165,6 +184,8 @@ export const ProfileScreen: React.FC = () => {
       });
     } catch {
       // 统一请求层已提示
+    } finally {
+      setLoadingMeta(false);
     }
   }, [currentYm]);
 
@@ -184,6 +205,7 @@ export const ProfileScreen: React.FC = () => {
         {
           text: '🎉 立即揭秘',
           onPress: async () => {
+            setActionLoadingText('正在揭秘并同步账单...');
             try {
               await transactionsApi.togglePrivacy(tx.id);
               bumpDataVersion();
@@ -191,6 +213,8 @@ export const ProfileScreen: React.FC = () => {
               showToast('已揭秘公开！该笔惊喜账单已同步至双方流水 🎉', 'success');
             } catch {
               // 拦截器已提示
+            } finally {
+              setActionLoadingText(null);
             }
           },
         },
@@ -208,6 +232,7 @@ export const ProfileScreen: React.FC = () => {
       showToast('请输入合法的个人预算金额', 'error');
       return;
     }
+    setSavingBudget(true);
     try {
       let latest = await budgetsApi.upsert({
         scope: 'PERSONAL',
@@ -230,6 +255,8 @@ export const ProfileScreen: React.FC = () => {
       showToast('月度预算已更新', 'success');
     } catch {
       // 保留草稿
+    } finally {
+      setSavingBudget(false);
     }
   };
 
@@ -242,6 +269,7 @@ export const ProfileScreen: React.FC = () => {
       showToast('请输入分类名称', 'error');
       return;
     }
+    setSavingCategory(true);
     try {
       if (editingCatId) {
         await categoriesApi.update(editingCatId, {
@@ -264,6 +292,8 @@ export const ProfileScreen: React.FC = () => {
       bumpDataVersion();
     } catch {
       // 保留草稿
+    } finally {
+      setSavingCategory(false);
     }
   };
 
@@ -300,6 +330,7 @@ export const ProfileScreen: React.FC = () => {
       showToast('请选择对应的收支分类', 'error');
       return;
     }
+    setSavingRecurring(true);
     try {
       const next = editingRuleId
         ? await recurringApi.update(editingRuleId, {
@@ -326,6 +357,8 @@ export const ProfileScreen: React.FC = () => {
       );
     } catch {
       // 保留草稿
+    } finally {
+      setSavingRecurring(false);
     }
   };
 
@@ -361,6 +394,7 @@ export const ProfileScreen: React.FC = () => {
       return;
     }
     setBusyIo(true);
+    setActionLoadingText('正在解析并导入账单...');
     try {
       const asset = res.assets[0];
       const result = await importExportApi.importCsv(
@@ -376,6 +410,7 @@ export const ProfileScreen: React.FC = () => {
       // 拦截器已提示
     } finally {
       setBusyIo(false);
+      setActionLoadingText(null);
     }
   };
 
@@ -384,6 +419,7 @@ export const ProfileScreen: React.FC = () => {
    */
   const handleExportCsv = async () => {
     setBusyIo(true);
+    setActionLoadingText('正在生成导出报表...');
     try {
       const { filename, csvContent } = await importExportApi.exportCsvJson({
         viewScope,
@@ -412,6 +448,36 @@ export const ProfileScreen: React.FC = () => {
       // 拦截器已提示
     } finally {
       setBusyIo(false);
+      setActionLoadingText(null);
+    }
+  };
+
+  /**
+   * 手动检查客户端是否有新版本可用
+   */
+  const handleCheckUpdate = async () => {
+    setActionLoadingText('正在检查新版本...');
+    try {
+      const platform =
+        Platform.OS === 'ios'
+          ? 'ios'
+          : Platform.OS === 'web'
+            ? 'web'
+            : 'android';
+      const res = await appVersionApi.check({
+        platform,
+        currentVersion: APP_VERSION,
+      });
+      if (res.hasUpdate) {
+        setUpdateInfo(res);
+        setUpdateModalOpen(true);
+      } else {
+        showToast(`当前已是最新版本 v${APP_VERSION}`, 'success');
+      }
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setActionLoadingText(null);
     }
   };
 
@@ -420,6 +486,7 @@ export const ProfileScreen: React.FC = () => {
    */
   const handleSaveProfileAndServer = async () => {
     Keyboard.dismiss();
+    setSavingProfile(true);
     try {
       if (serverUrlDraft.trim() && serverUrlDraft.trim() !== apiBaseUrl) {
         await setApiBaseUrl(serverUrlDraft);
@@ -435,6 +502,8 @@ export const ProfileScreen: React.FC = () => {
       showToast('个人资料与连接设置已保存', 'success');
     } catch {
       // 保留草稿
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -513,9 +582,14 @@ export const ProfileScreen: React.FC = () => {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <Text style={[styles.groupTitle, { color: colors.textSecondary }]}>
-            预算与账务效率
-          </Text>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.groupTitle, { color: colors.textSecondary }]}>
+              预算与账务效率
+            </Text>
+            {loadingMeta ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : null}
+          </View>
 
           <Pressable
             onPress={() => setBudgetModalOpen(true)}
@@ -747,6 +821,39 @@ export const ProfileScreen: React.FC = () => {
           </View>
         </View>
 
+        {/* 关于与版本更新 */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.groupTitle, { color: colors.textSecondary }]}>
+            关于与版本更新
+          </Text>
+          <Pressable
+            onPress={handleCheckUpdate}
+            style={[styles.menuItem, styles.menuItemLast]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>
+                🚀 检查版本更新
+              </Text>
+              <Text style={[styles.menuSub, { color: colors.textMuted }]}>
+                当前版本 v{APP_VERSION}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.menuValue,
+                { color: colors.primary, fontWeight: '700' },
+              ]}
+            >
+              立即检查 ›
+            </Text>
+          </Pressable>
+        </View>
+
         <Pressable
           onPress={() =>
             Alert.alert('退出登录', '确定要退出当前账号吗？', [
@@ -852,6 +959,7 @@ export const ProfileScreen: React.FC = () => {
                   Keyboard.dismiss();
                   setBudgetModalOpen(false);
                 }}
+                disabled={savingBudget}
                 style={[
                   styles.halfBtn,
                   { backgroundColor: colors.surfaceMuted },
@@ -863,11 +971,24 @@ export const ProfileScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 onPress={handleSaveBudgets}
-                style={[styles.halfBtn, { backgroundColor: colors.primary }]}
+                disabled={savingBudget}
+                style={[
+                  styles.halfBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: savingBudget ? 0.78 : 1,
+                  },
+                ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
-                  保存
-                </Text>
+                {savingBudget ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}
+                  >
+                    保存
+                  </Text>
+                )}
               </Pressable>
             </View>
           </View>
@@ -976,14 +1097,24 @@ export const ProfileScreen: React.FC = () => {
               />
               <Pressable
                 onPress={handleCreateCategory}
+                disabled={savingCategory}
                 style={[
                   styles.addInlineBtn,
-                  { backgroundColor: colors.primary },
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: savingCategory ? 0.78 : 1,
+                  },
                 ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
-                  {editingCatId ? '保存' : '添加'}
-                </Text>
+                {savingCategory ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}
+                  >
+                    {editingCatId ? '保存' : '添加'}
+                  </Text>
+                )}
               </Pressable>
             </View>
 
@@ -1009,6 +1140,7 @@ export const ProfileScreen: React.FC = () => {
                       {idx > 0 ? (
                         <Pressable
                           onPress={async () => {
+                            setActionLoadingText('正在调整分类顺序...');
                             try {
                               const prev = arr[idx - 1];
                               await Promise.all([
@@ -1023,6 +1155,8 @@ export const ProfileScreen: React.FC = () => {
                               bumpDataVersion();
                             } catch {
                               // 拦截器已提示
+                            } finally {
+                              setActionLoadingText(null);
                             }
                           }}
                         >
@@ -1049,12 +1183,15 @@ export const ProfileScreen: React.FC = () => {
                       </Pressable>
                       <Pressable
                         onPress={async () => {
+                          setActionLoadingText('正在停用分类...');
                           try {
                             await categoriesApi.archive(c.id);
                             loadMeta();
                             bumpDataVersion();
                           } catch {
                             // 拦截器已提示
+                          } finally {
+                            setActionLoadingText(null);
                           }
                         }}
                       >
@@ -1289,14 +1426,24 @@ export const ProfileScreen: React.FC = () => {
               />
               <Pressable
                 onPress={handleSaveRecurring}
+                disabled={savingRecurring}
                 style={[
                   styles.addInlineBtn,
-                  { backgroundColor: colors.primary },
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: savingRecurring ? 0.78 : 1,
+                  },
                 ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
-                  {editingRuleId ? '保存' : '新增'}
-                </Text>
+                {savingRecurring ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}
+                  >
+                    {editingRuleId ? '保存' : '新增'}
+                  </Text>
+                )}
               </Pressable>
             </View>
 
@@ -1348,6 +1495,7 @@ export const ProfileScreen: React.FC = () => {
                       </Pressable>
                       <Pressable
                         onPress={async () => {
+                          setActionLoadingText('正在执行周期入账...');
                           try {
                             const next = await recurringApi.runNow(rule.id);
                             setRecurringRules(next);
@@ -1355,6 +1503,8 @@ export const ProfileScreen: React.FC = () => {
                             showToast('已立即生成一笔周期账单', 'success');
                           } catch {
                             // 拦截器已提示
+                          } finally {
+                            setActionLoadingText(null);
                           }
                         }}
                       >
@@ -1370,6 +1520,7 @@ export const ProfileScreen: React.FC = () => {
                       </Pressable>
                       <Pressable
                         onPress={async () => {
+                          setActionLoadingText('正在删除周期规则...');
                           try {
                             const next = await recurringApi.remove(rule.id);
                             setRecurringRules(next);
@@ -1378,6 +1529,8 @@ export const ProfileScreen: React.FC = () => {
                             }
                           } catch {
                             // 拦截器已提示
+                          } finally {
+                            setActionLoadingText(null);
                           }
                         }}
                       >
@@ -1514,7 +1667,7 @@ export const ProfileScreen: React.FC = () => {
                           }}
                           numberOfLines={1}
                         >
-                          {tx.occurredAt.slice(0, 10)}
+                          {formatLocalDateStr(tx.occurredAt)}
                           {tx.note ? ` · ${tx.note}` : ''}
                         </Text>
                       </View>
@@ -1818,6 +1971,7 @@ export const ProfileScreen: React.FC = () => {
                   Keyboard.dismiss();
                   setProfileModalOpen(false);
                 }}
+                disabled={savingProfile}
                 style={[
                   styles.halfBtn,
                   { backgroundColor: colors.surfaceMuted },
@@ -1829,16 +1983,40 @@ export const ProfileScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 onPress={handleSaveProfileAndServer}
-                style={[styles.halfBtn, { backgroundColor: colors.primary }]}
+                disabled={savingProfile}
+                style={[
+                  styles.halfBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: savingProfile ? 0.78 : 1,
+                  },
+                ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
-                  保存
-                </Text>
+                {savingProfile ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}
+                  >
+                    保存
+                  </Text>
+                )}
               </Pressable>
             </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <UpdateModal
+        visible={updateModalOpen}
+        info={updateInfo}
+        onClose={() => setUpdateModalOpen(false)}
+      />
+
+      <LoadingOverlay
+        visible={Boolean(actionLoadingText)}
+        text={actionLoadingText || undefined}
+      />
     </SafeAreaView>
   );
 };

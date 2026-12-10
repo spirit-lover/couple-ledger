@@ -13,11 +13,13 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { transactionsApi } from '../api/services';
+import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useAuthStore } from '../store/useAuthStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
 import { TransactionItem } from '../types/api';
 import { formatMoney } from '../utils/calculator';
+import { formatLocalDateTime } from '../utils/date';
 
 /**
  * 账单详情与关联退款页面：
@@ -38,6 +40,10 @@ export const TransactionDetailScreen: React.FC = () => {
   const [refundModalVisible, setRefundModalVisible] = useState(false);
   const [refundAmountStr, setRefundAmountStr] = useState('');
   const [refundNote, setRefundNote] = useState('');
+  const [submittingRefund, setSubmittingRefund] = useState(false);
+  const [actionLoadingText, setActionLoadingText] = useState<string | null>(
+    null,
+  );
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -60,6 +66,7 @@ export const TransactionDetailScreen: React.FC = () => {
    */
   const handleTogglePrivacy = async () => {
     if (!detail) return;
+    setActionLoadingText('正在更新隐私状态...');
     try {
       const updated = await transactionsApi.togglePrivacy(detail.id);
       setDetail(updated);
@@ -70,6 +77,8 @@ export const TransactionDetailScreen: React.FC = () => {
       );
     } catch {
       // 拦截器已提示
+    } finally {
+      setActionLoadingText(null);
     }
   };
 
@@ -84,6 +93,7 @@ export const TransactionDetailScreen: React.FC = () => {
         text: '确认删除',
         style: 'destructive',
         onPress: async () => {
+          setActionLoadingText('正在删除账单...');
           try {
             await transactionsApi.remove(detail.id);
             bumpDataVersion();
@@ -91,6 +101,8 @@ export const TransactionDetailScreen: React.FC = () => {
             navigation.goBack();
           } catch {
             // 拦截器已提示
+          } finally {
+            setActionLoadingText(null);
           }
         },
       },
@@ -112,6 +124,7 @@ export const TransactionDetailScreen: React.FC = () => {
       return;
     }
 
+    setSubmittingRefund(true);
     try {
       await transactionsApi.create({
         type: 'REFUND',
@@ -127,6 +140,8 @@ export const TransactionDetailScreen: React.FC = () => {
       loadDetail();
     } catch {
       // 保留退款表单输入草稿
+    } finally {
+      setSubmittingRefund(false);
     }
   };
 
@@ -245,7 +260,7 @@ export const TransactionDetailScreen: React.FC = () => {
                 发生时间
               </Text>
               <Text style={[styles.metaValue, { color: colors.textPrimary }]}>
-                {new Date(detail.occurredAt).toLocaleString()}
+                {formatLocalDateTime(detail.occurredAt)}
               </Text>
             </View>
             {detail.note ? (
@@ -400,6 +415,7 @@ export const TransactionDetailScreen: React.FC = () => {
             <View style={styles.modalBtns}>
               <Pressable
                 onPress={() => setRefundModalVisible(false)}
+                disabled={submittingRefund}
                 style={[
                   styles.modalAction,
                   { backgroundColor: colors.surfaceMuted },
@@ -411,19 +427,32 @@ export const TransactionDetailScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 onPress={handleSubmitRefund}
+                disabled={submittingRefund}
                 style={[
                   styles.modalAction,
-                  { backgroundColor: colors.income },
+                  {
+                    backgroundColor: colors.income,
+                    opacity: submittingRefund ? 0.78 : 1,
+                  },
                 ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>
-                  确认退款
-                </Text>
+                {submittingRefund ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={{ color: '#FFF', fontWeight: '700' }}>
+                    确认退款
+                  </Text>
+                )}
               </Pressable>
             </View>
           </View>
         </View>
       </Modal>
+
+      <LoadingOverlay
+        visible={Boolean(actionLoadingText)}
+        text={actionLoadingText || undefined}
+      />
     </SafeAreaView>
   );
 };

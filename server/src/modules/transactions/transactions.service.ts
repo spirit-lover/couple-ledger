@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { parseDateTimeInput } from '../../common/utils/date-time';
 import { fromCents, toCents } from '../../common/utils/transformers';
 import {
   CategoryEntity,
@@ -155,7 +156,9 @@ export class TransactionsService {
       hasCoupleSpace: Boolean(coupleSpace),
     });
 
-    const occurredAt = dto.occurredAt ? new Date(dto.occurredAt) : new Date();
+    const occurredAt = dto.occurredAt
+      ? parseDateTimeInput(dto.occurredAt)
+      : new Date();
     if (Number.isNaN(occurredAt.getTime())) {
       throw new BadRequestException('记账时间格式无效');
     }
@@ -243,7 +246,7 @@ export class TransactionsService {
       existing.isPrivate = normalized.isPrivate;
 
       if (dto.occurredAt !== undefined) {
-        const dt = new Date(dto.occurredAt);
+        const dt = parseDateTimeInput(dto.occurredAt);
         if (Number.isNaN(dt.getTime())) {
           throw new BadRequestException('记账时间格式无效');
         }

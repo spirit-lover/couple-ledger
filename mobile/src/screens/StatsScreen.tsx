@@ -22,6 +22,7 @@ import {
   getCurrentYearMonth,
   shiftYearMonth,
 } from '../utils/calculator';
+import { formatLocalDateStr } from '../utils/date';
 
 /**
  * 多维统计分析页：
@@ -50,7 +51,7 @@ export const StatsScreen: React.FC = () => {
       ? yearMonth
       : period === 'year'
         ? String(yearNum)
-        : new Date().toISOString().slice(0, 10);
+        : formatLocalDateStr();
 
   const loadAnalytics = useCallback(async (isPullRefresh = false) => {
     if (isPullRefresh) {
@@ -190,10 +191,32 @@ export const StatsScreen: React.FC = () => {
         </View>
 
         {loading && !report ? (
-          <ActivityIndicator
-            color={colors.primary}
-            style={{ marginVertical: 32 }}
-          />
+          <View style={styles.initialLoadingBox}>
+            <ActivityIndicator color={colors.primary} size="large" />
+            <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 10 }}>
+              正在加载统计报表...
+            </Text>
+          </View>
+        ) : null}
+
+        {loading && !refreshing && Boolean(report) ? (
+          <View
+            style={[
+              styles.inlineLoadingBar,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '600',
+                color: colors.textSecondary,
+              }}
+            >
+              统计数据更新中...
+            </Text>
+          </View>
         ) : null}
 
         {report ? (
@@ -536,6 +559,21 @@ const styles = StyleSheet.create({
   anchorLabel: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  initialLoadingBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+  },
+  inlineLoadingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
   },
   card: {
     borderRadius: 18,

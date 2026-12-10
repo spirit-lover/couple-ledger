@@ -444,6 +444,30 @@ export const HomeScreen: React.FC = () => {
               </Pressable>
             </View>
 
+            {/* 切换月份/视角/筛选且已有旧数据时展示轻量加载条，保持页面不闪烁 */}
+            {loading && !refreshing && groupedDays.length > 0 ? (
+              <View
+                style={[
+                  styles.inlineLoadingBar,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: colors.textSecondary,
+                  }}
+                >
+                  账单数据刷新中...
+                </Text>
+              </View>
+            ) : null}
+
             {/* 日历视图 */}
             {displayMode === 'calendar' ? (
               <CalendarGrid
@@ -778,6 +802,16 @@ const styles = StyleSheet.create({
   },
   scopeBox: {
     marginBottom: 12,
+  },
+  inlineLoadingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 10,
   },
   heroCard: {
     borderRadius: 20,

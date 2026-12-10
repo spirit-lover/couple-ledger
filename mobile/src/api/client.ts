@@ -128,6 +128,7 @@ httpClient.interceptors.response.use(
     const originalRequest = error.config as InternalAxiosRequestConfig & {
       _retried?: boolean;
       _dedupKey?: string;
+      _silentError?: boolean;
     };
     releaseWriteDedupKey(originalRequest);
 
@@ -158,7 +159,10 @@ httpClient.interceptors.response.use(
           ? '无法连接到后端服务器，请核对服务器地址配置'
           : '请求处理失败，请稍后重试');
 
-    showToast(readableMsg, 'error');
+    // 启动静默检查版本等后台探测请求可显式关闭全局错误弹窗，避免打扰用户
+    if (!originalRequest?._silentError) {
+      showToast(readableMsg, 'error');
+    }
     return Promise.reject(new Error(readableMsg));
   },
 );

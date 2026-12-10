@@ -219,3 +219,15 @@ export interface ReportAnalyticsResponse {
   };
   topExpenses: TransactionItem[];
 }
+
+export interface AppVersionCheckResponse {
+  platform: 'android' | 'ios' | 'web';
+  currentVersion: string;
+  latestVersion: string;
+  minSupportedVersion: string;
+  hasUpdate: boolean;
+  forceUpdate: boolean;
+  downloadUrl: string;
+  releaseNotes: string;
+  releaseDate: string | null;
+}

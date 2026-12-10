@@ -10,6 +10,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { buildTypeOrmOptions } from './database-config';
+import { AppVersionModule } from './modules/app-version/app-version.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BudgetsModule } from './modules/budgets/budgets.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -61,6 +62,7 @@ export class HealthController {
     RecurringModule,
     ReportsModule,
     ImportExportModule,
+    AppVersionModule,
   ],
   controllers: [HealthController],
   providers: [

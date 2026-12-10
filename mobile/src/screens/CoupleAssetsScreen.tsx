@@ -8,6 +8,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
@@ -30,6 +31,7 @@ import {
   settlementsApi,
 } from '../api/services';
 import { DatePickerModal } from '../components/DatePickerModal';
+import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useAuthStore } from '../store/useAuthStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
@@ -38,6 +40,7 @@ import {
   SettlementSummaryResponse,
 } from '../types/api';
 import { formatMoney } from '../utils/calculator';
+import { formatLocalDateStr, formatLocalDateTime } from '../utils/date';
 
 /**
  * 归一化解析二维码或文本中的 6 位伴侣邀请码
@@ -66,16 +69,21 @@ export const CoupleAssetsScreen: React.FC = () => {
   const [cameraPerm, requestCameraPerm] = useCameraPermissions();
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  // 拆离静默刷新与手动下拉状态，彻底避免 iOS UIRefreshControl 自动展开导致页面错位
+  // 拆离首屏加载、静默刷新与手动下拉状态，既避免 iOS UIRefreshControl 错位又消除首屏闪现未绑定卡片
+  const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [actionLoadingText, setActionLoadingText] = useState<string | null>(
+    null,
+  );
+  const [savingSpace, setSavingSpace] = useState(false);
   const [coupleInfo, setCoupleInfo] = useState<CoupleInfoResponse | null>(null);
   const [settlement, setSettlement] =
     useState<SettlementSummaryResponse | null>(null);
 
   // 情侣绑定与纪念日编辑状态
   const [partnerCodeInput, setPartnerCodeInput] = useState('');
-  const [anniversaryInput, setAnniversaryInput] = useState(
-    new Date().toISOString().slice(0, 10),
+  const [anniversaryInput, setAnniversaryInput] = useState(() =>
+    formatLocalDateStr(),
   );
   const [syncHistoryScope, setSyncHistoryScope] = useState<
     'ALL' | 'CURRENT_MONTH' | 'NONE'
@@ -105,6 +113,7 @@ export const CoupleAssetsScreen: React.FC = () => {
     } catch {
       // 拦截器已提示
     } finally {
+      setInitialLoading(false);
       if (isPullRefresh) {
         setRefreshing(false);
       }
@@ -133,6 +142,7 @@ export const CoupleAssetsScreen: React.FC = () => {
       showToast('请输入或识别有效的伴侣邀请码', 'error');
       return;
     }
+    setActionLoadingText('正在绑定伴侣空间...');
     try {
       const info = await couplesApi.bind({
         inviteCode: code,
@@ -146,6 +156,8 @@ export const CoupleAssetsScreen: React.FC = () => {
       loadAll(false);
     } catch {
       // 保留输入草稿
+    } finally {
+      setActionLoadingText(null);
     }
   };
 
@@ -188,6 +200,7 @@ export const CoupleAssetsScreen: React.FC = () => {
       return;
     }
 
+    setActionLoadingText('正在识别图片二维码...');
     try {
       const results = await scanFromURLAsync(picked.assets[0].uri, ['qr']);
       const matched = results.find((r) => Boolean(r.data));
@@ -215,6 +228,8 @@ export const CoupleAssetsScreen: React.FC = () => {
       );
     } catch {
       showToast('图片二维码识别失败，请尝试手动输入 6 位邀请码', 'error');
+    } finally {
+      setActionLoadingText(null);
     }
   };
 
@@ -230,6 +245,7 @@ export const CoupleAssetsScreen: React.FC = () => {
         {
           text: '同步全部历史',
           onPress: async () => {
+            setActionLoadingText('正在同步历史账单...');
             try {
               const res = await couplesApi.syncHistory('ALL');
               bumpDataVersion();
@@ -241,6 +257,8 @@ export const CoupleAssetsScreen: React.FC = () => {
               );
             } catch {
               // 拦截器已提示
+            } finally {
+              setActionLoadingText(null);
             }
           },
         },
@@ -261,6 +279,7 @@ export const CoupleAssetsScreen: React.FC = () => {
           text: '确认解绑',
           style: 'destructive',
           onPress: async () => {
+            setActionLoadingText('正在解除情侣绑定...');
             try {
               await couplesApi.unbind();
               await syncUserProfile();
@@ -268,6 +287,8 @@ export const CoupleAssetsScreen: React.FC = () => {
               loadAll(false);
             } catch {
               // 拦截器已提示
+            } finally {
+              setActionLoadingText(null);
             }
           },
         },
@@ -288,6 +309,7 @@ export const CoupleAssetsScreen: React.FC = () => {
         {
           text: '确认归档',
           onPress: async () => {
+            setActionLoadingText('正在执行 AA 平账归档...');
             try {
               const next = await settlementsApi.settle();
               setSettlement(next);
@@ -295,6 +317,8 @@ export const CoupleAssetsScreen: React.FC = () => {
               showToast('AA 平账已归档至历史记录！', 'success');
             } catch {
               // 拦截器已提示
+            } finally {
+              setActionLoadingText(null);
             }
           },
         },
@@ -306,6 +330,7 @@ export const CoupleAssetsScreen: React.FC = () => {
    * 保存修改情侣空间名称与纪念日
    */
   const handleSaveSpaceInfo = async () => {
+    setSavingSpace(true);
     try {
       const updated = await couplesApi.updateInfo({
         spaceName: spaceNameDraft.trim() || undefined,
@@ -316,6 +341,8 @@ export const CoupleAssetsScreen: React.FC = () => {
       showToast('情侣空间信息已更新', 'success');
     } catch {
       // 保留草稿
+    } finally {
+      setSavingSpace(false);
     }
   };
 
@@ -346,6 +373,15 @@ export const CoupleAssetsScreen: React.FC = () => {
           情侣空间
         </Text>
 
+        {initialLoading && !coupleInfo ? (
+          <View style={styles.initialLoadingBox}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 10 }}>
+              正在加载情侣空间...
+            </Text>
+          </View>
+        ) : (
+        <>
         {/* 1. 情侣绑定与纪念日空间卡片 */}
         <View
           style={[
@@ -769,7 +805,7 @@ export const CoupleAssetsScreen: React.FC = () => {
                             }}
                           >
                             对方应分摊 {formatMoney(bill.otherOwesAmount)} ·{' '}
-                            {bill.occurredAt.slice(0, 10)}
+                            {formatLocalDateStr(bill.occurredAt)}
                           </Text>
                         </View>
                         <Text
@@ -822,7 +858,7 @@ export const CoupleAssetsScreen: React.FC = () => {
                               marginTop: 2,
                             }}
                           >
-                            {new Date(rec.createdAt).toLocaleString()} · 共同总额{' '}
+                            {formatLocalDateTime(rec.createdAt)} · 共同总额{' '}
                             {formatMoney(rec.totalSharedAmount)}
                           </Text>
                         </View>
@@ -834,6 +870,8 @@ export const CoupleAssetsScreen: React.FC = () => {
             ) : null}
           </View>
         ) : null}
+        </>
+        )}
       </ScrollView>
 
       {/* 我的邀请二维码弹窗 */}
@@ -951,6 +989,7 @@ export const CoupleAssetsScreen: React.FC = () => {
             <View style={styles.modalBtns}>
               <Pressable
                 onPress={() => setEditSpaceModalOpen(false)}
+                disabled={savingSpace}
                 style={[
                   styles.halfBtn,
                   { backgroundColor: colors.surfaceMuted },
@@ -962,11 +1001,24 @@ export const CoupleAssetsScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 onPress={handleSaveSpaceInfo}
-                style={[styles.halfBtn, { backgroundColor: colors.primary }]}
+                disabled={savingSpace}
+                style={[
+                  styles.halfBtn,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: savingSpace ? 0.78 : 1,
+                  },
+                ]}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>
-                  保存
-                </Text>
+                {savingSpace ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}
+                  >
+                    保存
+                  </Text>
+                )}
               </Pressable>
             </View>
           </View>
@@ -1031,6 +1083,11 @@ export const CoupleAssetsScreen: React.FC = () => {
         }}
         onClose={() => setDatePickerTarget(null)}
       />
+
+      <LoadingOverlay
+        visible={Boolean(actionLoadingText)}
+        text={actionLoadingText || undefined}
+      />
     </SafeAreaView>
   );
 };
@@ -1043,6 +1100,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 8,
     marginBottom: 14,
+  },
+  initialLoadingBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 56,
   },
   card: {
     borderRadius: 18,
