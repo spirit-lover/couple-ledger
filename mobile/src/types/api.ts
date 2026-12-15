@@ -73,9 +73,6 @@ export interface TransactionItem {
   } | null;
   relatedTransactionId: string | null;
   ownership: TransactionOwnership;
-  needAa: boolean;
-  payerShareAmount: number | null;
-  settlementId: string | null;
   isPrivate: boolean;
   occurredAt: string;
   note: string;
@@ -132,35 +129,6 @@ export interface BudgetOverviewResponse {
   couple: BudgetSection | null;
 }
 
-export interface SettlementSummaryResponse {
-  isBound: boolean;
-  unsettledCount: number;
-  totalSharedAmount: number;
-  myPaidTotal: number;
-  partnerPaidTotal: number;
-  netAmount: number;
-  direction: 'PARTNER_OWES_ME' | 'I_OWE_PARTNER' | 'BALANCED' | 'NONE';
-  fromUser: { id: string; nickname: string } | null;
-  toUser: { id: string; nickname: string } | null;
-  pendingBills: Array<{
-    id: string;
-    payerId: string;
-    payerNickname: string;
-    effectiveAmount: number;
-    otherOwesAmount: number;
-    note: string;
-    occurredAt: string;
-  }>;
-  history: Array<{
-    id: string;
-    netAmount: number;
-    totalSharedAmount: number;
-    transactionCount: number;
-    note: string;
-    createdAt: string;
-  }>;
-}
-
 export interface RecurringRuleItem {
   id: string;
   userId: string;
@@ -169,7 +137,6 @@ export interface RecurringRuleItem {
   amount: number;
   categoryId: string;
   ownership: TransactionOwnership;
-  needAa: boolean;
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
   dayOfWeek: number | null;
   dayOfMonth: number | null;

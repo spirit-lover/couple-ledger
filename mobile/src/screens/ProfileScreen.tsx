@@ -22,6 +22,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import {
   appVersionApi,
   authApi,
@@ -65,7 +66,7 @@ function formatHourMinute(hour: number, minute: number): string {
 
 /**
  * 我的与设置页面：
- * 支持昵称与服务器配置、月度预算、自定义收支分类、周期自动记账（带顶部关闭与键盘避让）、惊喜私密账单揭秘夹、CSV 导入导出、深色模式与自定义每日提醒时间
+ * 支持个人昵称修改、月度预算、自定义收支分类、周期自动记账（带顶部关闭与键盘避让）、惊喜私密账单揭秘夹、CSV 导入导出、深色模式与自定义每日提醒时间
  */
 export const ProfileScreen: React.FC = () => {
   const colors = useAppTheme();
@@ -76,8 +77,6 @@ export const ProfileScreen: React.FC = () => {
     themeMode,
     setThemeMode,
     viewScope,
-    apiBaseUrl,
-    setApiBaseUrl,
     reminderEnabled,
     reminderHour,
     reminderMinute,
@@ -131,10 +130,9 @@ export const ProfileScreen: React.FC = () => {
   const [draftHour, setDraftHour] = useState(reminderHour);
   const [draftMinute, setDraftMinute] = useState(reminderMinute);
 
-  // 个人资料与服务器弹窗
+  // 个人资料弹窗
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState(user?.nickname || '');
-  const [serverUrlDraft, setServerUrlDraft] = useState(apiBaseUrl);
 
   const [busyIo, setBusyIo] = useState(false);
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -208,6 +206,10 @@ export const ProfileScreen: React.FC = () => {
             setActionLoadingText('正在揭秘并同步账单...');
             try {
               await transactionsApi.togglePrivacy(tx.id);
+              analytics.track('transaction_toggle_privacy', {
+                isPrivate: false,
+                screen: 'Profile',
+              });
               bumpDataVersion();
               loadMeta();
               showToast('已揭秘公开！该笔惊喜账单已同步至双方流水 🎉', 'success');
@@ -239,6 +241,7 @@ export const ProfileScreen: React.FC = () => {
         yearMonth: currentYm,
         amount: pVal,
       });
+      let hasCoupleBudget = false;
       if (user?.partner && coupleBudgetStr.trim() !== '') {
         const cVal = Number(coupleBudgetStr);
         if (Number.isFinite(cVal) && cVal >= 0) {
@@ -247,8 +250,13 @@ export const ProfileScreen: React.FC = () => {
             yearMonth: currentYm,
             amount: cVal,
           });
+          hasCoupleBudget = true;
         }
       }
+      analytics.track('budget_upsert', {
+        scope: hasCoupleBudget ? 'COUPLE' : 'PERSONAL',
+        hasCoupleBudget,
+      });
       setBudgetInfo(latest);
       setBudgetModalOpen(false);
       bumpDataVersion();
@@ -285,6 +293,7 @@ export const ProfileScreen: React.FC = () => {
           type: newCatType,
           icon: newCatIcon || '🛒',
         });
+        analytics.track('category_create', { categoryType: newCatType });
         setNewCatName('');
         showToast('自定义分类已添加', 'success');
       }
@@ -350,6 +359,12 @@ export const ProfileScreen: React.FC = () => {
             frequency: recFreq,
           });
       setRecurringRules(next);
+      if (!editingRuleId) {
+        analytics.track('recurring_create', {
+          frequency: recFreq,
+          type: recType,
+        });
+      }
       resetRecurringForm();
       showToast(
         editingRuleId ? '周期记账规则已更新' : '周期自动记账规则已启用',
@@ -401,6 +416,11 @@ export const ProfileScreen: React.FC = () => {
         asset.uri,
         asset.name || 'bills.csv',
       );
+      analytics.track('bill_import_csv', {
+        source: result.source ?? 'UNKNOWN',
+        importedCount: result.importedCount,
+        skippedCount: result.skippedDuplicateCount,
+      });
       bumpDataVersion();
       showToast(
         `导入完成：新增 ${result.importedCount} 笔，跳过重复 ${result.skippedDuplicateCount} 笔`,
@@ -425,6 +445,7 @@ export const ProfileScreen: React.FC = () => {
         viewScope,
         yearMonth: currentYm,
       });
+      analytics.track('bill_export_csv', { viewScope });
 
       if (Platform.OS === 'web') {
         showToast(`已生成 ${filename}`, 'success');
@@ -468,6 +489,10 @@ export const ProfileScreen: React.FC = () => {
         platform,
         currentVersion: APP_VERSION,
       });
+      analytics.track('app_version_check', {
+        hasUpdate: Boolean(res.hasUpdate),
+        forceUpdate: Boolean(res.forceUpdate),
+      });
       if (res.hasUpdate) {
         setUpdateInfo(res);
         setUpdateModalOpen(true);
@@ -482,24 +507,22 @@ export const ProfileScreen: React.FC = () => {
   };
 
   /**
-   * 更新个人昵称与后端服务器地址
+   * 更新个人昵称
    */
-  const handleSaveProfileAndServer = async () => {
+  const handleSaveProfile = async () => {
     Keyboard.dismiss();
     setSavingProfile(true);
     try {
-      if (serverUrlDraft.trim() && serverUrlDraft.trim() !== apiBaseUrl) {
-        await setApiBaseUrl(serverUrlDraft);
-      }
       if (nicknameDraft.trim() && nicknameDraft.trim() !== user?.nickname) {
         const updatedUser = await authApi.updateProfile({
           nickname: nicknameDraft,
         });
+        analytics.track('profile_nickname_update');
         await setUser(updatedUser);
         bumpDataVersion();
       }
       setProfileModalOpen(false);
-      showToast('个人资料与连接设置已保存', 'success');
+      showToast('个人资料已保存', 'success');
     } catch {
       // 保留草稿
     } finally {
@@ -529,7 +552,6 @@ export const ProfileScreen: React.FC = () => {
         <Pressable
           onPress={() => {
             setNicknameDraft(user?.nickname || '');
-            setServerUrlDraft(apiBaseUrl);
             setProfileModalOpen(true);
           }}
           style={[
@@ -737,7 +759,14 @@ export const ProfileScreen: React.FC = () => {
                 return (
                   <Pressable
                     key={opt.key}
-                    onPress={() => setThemeMode(opt.key)}
+                    onPress={() => {
+                      if (opt.key !== themeMode) {
+                        void setThemeMode(opt.key);
+                        analytics.track('theme_mode_change', {
+                          themeMode: opt.key,
+                        });
+                      }
+                    }}
                     style={[
                       styles.themeChip,
                       {
@@ -806,6 +835,7 @@ export const ProfileScreen: React.FC = () => {
                     hour: reminderHour,
                     minute: reminderMinute,
                   });
+                  analytics.track('reminder_toggle', { enabled: val });
                   showToast(
                     val
                       ? `已开启每日 ${formattedReminderTime} 记账提醒`
@@ -861,7 +891,11 @@ export const ProfileScreen: React.FC = () => {
               {
                 text: '退出登录',
                 style: 'destructive',
-                onPress: () => clearSession(),
+                onPress: async () => {
+                  analytics.track('auth_logout');
+                  await analytics.flush();
+                  await clearSession();
+                },
               },
             ])
           }
@@ -1186,6 +1220,9 @@ export const ProfileScreen: React.FC = () => {
                           setActionLoadingText('正在停用分类...');
                           try {
                             await categoriesApi.archive(c.id);
+                            analytics.track('category_archive', {
+                              categoryType: c.type,
+                            });
                             loadMeta();
                             bumpDataVersion();
                           } catch {
@@ -1498,6 +1535,9 @@ export const ProfileScreen: React.FC = () => {
                           setActionLoadingText('正在执行周期入账...');
                           try {
                             const next = await recurringApi.runNow(rule.id);
+                            analytics.track('recurring_run_now', {
+                              frequency: rule.frequency,
+                            });
                             setRecurringRules(next);
                             bumpDataVersion();
                             showToast('已立即生成一笔周期账单', 'success');
@@ -1523,6 +1563,9 @@ export const ProfileScreen: React.FC = () => {
                           setActionLoadingText('正在删除周期规则...');
                           try {
                             const next = await recurringApi.remove(rule.id);
+                            analytics.track('recurring_delete', {
+                              frequency: rule.frequency,
+                            });
                             setRecurringRules(next);
                             if (editingRuleId === rule.id) {
                               resetRecurringForm();
@@ -1896,7 +1939,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* 个人资料与服务器地址弹窗 */}
+      {/* 个人资料弹窗 */}
       <Modal
         visible={profileModalOpen}
         transparent
@@ -1919,7 +1962,7 @@ export const ProfileScreen: React.FC = () => {
           >
             <View style={styles.modalHeaderRow}>
               <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-                修改资料与服务器配置
+                修改个人资料
               </Text>
               <Pressable
                 onPress={() => {
@@ -1948,23 +1991,6 @@ export const ProfileScreen: React.FC = () => {
                 },
               ]}
             />
-            <Text style={[styles.fieldHint, { color: colors.textSecondary }]}>
-              后端 API 地址
-            </Text>
-            <TextInput
-              value={serverUrlDraft}
-              onChangeText={setServerUrlDraft}
-              autoCapitalize="none"
-              returnKeyType="done"
-              onSubmitEditing={() => Keyboard.dismiss()}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.surfaceMuted,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
             <View style={styles.modalBtns}>
               <Pressable
                 onPress={() => {
@@ -1982,7 +2008,7 @@ export const ProfileScreen: React.FC = () => {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={handleSaveProfileAndServer}
+                onPress={handleSaveProfile}
                 disabled={savingProfile}
                 style={[
                   styles.halfBtn,

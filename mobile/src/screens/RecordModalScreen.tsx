@@ -9,12 +9,12 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import { categoriesApi, transactionsApi } from '../api/services';
 import { CalculatorPad } from '../components/CalculatorPad';
 import { DatePickerModal } from '../components/DatePickerModal';
@@ -61,7 +61,6 @@ export const RecordModalScreen: React.FC = () => {
   const editingTx: TransactionItem | undefined = route.params?.editingTransaction;
 
   const bumpDataVersion = useAuthStore((s) => s.bumpDataVersion);
-  const user = useAuthStore((s) => s.user);
 
   const [type, setType] = useState<'EXPENSE' | 'INCOME'>(
     editingTx?.type === 'INCOME' ? 'INCOME' : 'EXPENSE',
@@ -76,13 +75,6 @@ export const RecordModalScreen: React.FC = () => {
 
   const [ownership, setOwnership] = useState<TransactionOwnership>(
     editingTx?.ownership || 'PERSONAL',
-  );
-  const [needAa, setNeedAa] = useState<boolean>(editingTx?.needAa ?? false);
-  const [customShareStr, setCustomShareStr] = useState<string>(
-    editingTx?.payerShareAmount !== null &&
-      editingTx?.payerShareAmount !== undefined
-      ? String(editingTx.payerShareAmount)
-      : '',
   );
   const [isPrivate, setIsPrivate] = useState<boolean>(
     editingTx?.isPrivate ?? false,
@@ -165,23 +157,15 @@ export const RecordModalScreen: React.FC = () => {
     if (firstMatch) {
       setCategoryId(firstMatch.id);
     }
-    if (nextType === 'INCOME') {
-      setNeedAa(false);
-    }
   };
 
   /**
-   * 切换个人/共同消费归属（已绑定伴侣且非私密支出时默认开启 AA）
+   * 切换个人/共同消费归属
    */
   const handleToggleOwnership = () => {
     const next: TransactionOwnership =
       ownership === 'PERSONAL' ? 'SHARED' : 'PERSONAL';
     setOwnership(next);
-    if (next === 'SHARED' && type === 'EXPENSE' && user?.partner && !isPrivate) {
-      setNeedAa(true);
-    } else {
-      setNeedAa(false);
-    }
   };
 
   const toggleTag = (tag: string) => {
@@ -212,25 +196,11 @@ export const RecordModalScreen: React.FC = () => {
       : undefined;
     const occurredAtIso = buildLocalDateTimeIso(occurredDate, referenceTime);
 
-    const effectiveNeedAa =
-      type === 'EXPENSE' && ownership === 'SHARED' && !isPrivate
-        ? needAa
-        : false;
-    const parsedCustomShare =
-      effectiveNeedAa && customShareStr.trim() !== ''
-        ? Number(customShareStr.trim())
-        : null;
-
     const payload = {
       type,
       amount: finalAmount,
       categoryId: effectiveCategoryId,
       ownership,
-      needAa: effectiveNeedAa,
-      payerShareAmount:
-        parsedCustomShare !== null && Number.isFinite(parsedCustomShare)
-          ? parsedCustomShare
-          : null,
       isPrivate,
       occurredAt: occurredAtIso,
       note,
@@ -241,9 +211,21 @@ export const RecordModalScreen: React.FC = () => {
     try {
       if (editingTx) {
         await transactionsApi.update(editingTx.id, payload);
+        analytics.track('transaction_update', {
+          type,
+          ownership,
+          isPrivate,
+        });
         showToast('账单修改已保存', 'success');
       } else {
         await transactionsApi.create(payload);
+        analytics.track('transaction_create', {
+          type,
+          ownership,
+          isPrivate,
+          hasNote: note.trim().length > 0,
+          tagCount: tags.length,
+        });
         showToast('记账成功', 'success');
       }
       bumpDataVersion();
@@ -483,9 +465,7 @@ export const RecordModalScreen: React.FC = () => {
 
             <Pressable
               onPress={() => {
-                const next = !isPrivate;
-                setIsPrivate(next);
-                if (next) setNeedAa(false);
+                setIsPrivate((v) => !v);
               }}
               style={[
                 styles.metaChip,
@@ -536,52 +516,6 @@ export const RecordModalScreen: React.FC = () => {
               );
             })}
           </ScrollView>
-
-          {/* 共同消费 AA 精简配置条 */}
-          {type === 'EXPENSE' && ownership === 'SHARED' && !isPrivate ? (
-            <View
-              style={[
-                styles.aaStrip,
-                {
-                  backgroundColor: colors.background,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
-              <View style={styles.aaLeft}>
-                <Text style={[styles.aaLabel, { color: colors.textPrimary }]}>
-                  计入 AA 平账
-                </Text>
-                <Switch
-                  value={needAa}
-                  onValueChange={setNeedAa}
-                  trackColor={{ true: colors.income }}
-                />
-              </View>
-              {needAa ? (
-                <View style={styles.aaShareBox}>
-                  <Text style={{ fontSize: 13, color: colors.textSecondary }}>
-                    我承担
-                  </Text>
-                  <TextInput
-                    value={customShareStr}
-                    onChangeText={setCustomShareStr}
-                    keyboardType="decimal-pad"
-                    placeholder="默认 50%"
-                    placeholderTextColor={colors.textMuted}
-                    style={[
-                      styles.aaInput,
-                      {
-                        backgroundColor: colors.surface,
-                        color: colors.textPrimary,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  />
-                </View>
-              ) : null}
-            </View>
-          ) : null}
 
           {/* 备注输入行：聚焦弹出系统键盘时显示「完成」按钮一键切回数字键盘 */}
           <View style={styles.noteRow}>
@@ -762,40 +696,6 @@ const styles = StyleSheet.create({
   metaChipText: {
     fontSize: 13,
     fontWeight: '600',
-  },
-  aaStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: 14,
-    marginBottom: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  aaLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  aaLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  aaShareBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  aaInput: {
-    width: 92,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    fontSize: 13,
-    textAlign: 'right',
   },
   noteRow: {
     flexDirection: 'row',

@@ -10,7 +10,7 @@ export interface CoupleContextResult {
 }
 
 /**
- * 情侣关系上下文解析服务：为账单三视角查询、预算核算、AA平账与互动校验统一解析当前用户及伴侣身份
+ * 情侣关系上下文解析服务：为账单三视角查询与预算核算统一解析当前用户及伴侣身份
  */
 @Injectable()
 export class CoupleContextService {

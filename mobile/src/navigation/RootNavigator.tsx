@@ -4,11 +4,13 @@ import {
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
+  useNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import { AuthScreen } from '../screens/AuthScreen';
 import { CoupleAssetsScreen } from '../screens/CoupleAssetsScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -146,6 +148,14 @@ function MainTabs({ navigation }: any) {
 export const RootNavigator: React.FC = () => {
   const colors = useAppTheme();
   const accessToken = useAuthStore((s) => s.accessToken);
+  const navigationRef = useNavigationContainerRef<Record<string, object | undefined>>();
+
+  const handleTrackCurrentRoute = () => {
+    const routeName = navigationRef.getCurrentRoute()?.name;
+    if (routeName) {
+      analytics.trackScreenChange(routeName);
+    }
+  };
 
   const navTheme = colors.isDark
     ? {
@@ -172,7 +182,12 @@ export const RootNavigator: React.FC = () => {
       };
 
   return (
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer
+      ref={navigationRef}
+      theme={navTheme}
+      onReady={handleTrackCurrentRoute}
+      onStateChange={handleTrackCurrentRoute}
+    >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {!accessToken ? (
           <Stack.Screen name="Auth" component={AuthScreen} />

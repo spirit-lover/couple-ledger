@@ -7,28 +7,19 @@ import { ViewScope } from '../types/api';
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 const STORAGE_KEYS = {
-  API_BASE_URL: 'cl_api_base_url',
   THEME_MODE: 'cl_theme_mode',
   REMINDER_ENABLED: 'cl_reminder_enabled',
   REMINDER_TIME: 'cl_reminder_time',
 };
 
-const DEFAULT_API_URL =
-  process.env.EXPO_PUBLIC_API_BASE_URL ||
-  (Platform.OS === 'android'
-    ? 'http://10.0.2.2:3100/api'
-    : 'http://127.0.0.1:3100/api');
-
 interface SettingsState {
   hydrated: boolean;
-  apiBaseUrl: string;
   themeMode: ThemeMode;
   viewScope: ViewScope;
   reminderEnabled: boolean;
   reminderHour: number;
   reminderMinute: number;
   hydrateSettings: () => Promise<void>;
-  setApiBaseUrl: (url: string) => Promise<void>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
   setViewScope: (scope: ViewScope) => void;
   configureDailyReminder: (params: {
@@ -72,11 +63,10 @@ async function safeSetItem(key: string, value: string): Promise<void> {
 }
 
 /**
- * 全局偏好设置仓库：管理 API 服务器地址、深色模式、三视角状态与每日记账提醒
+ * 全局偏好设置仓库：管理深色模式、三视角状态与每日记账提醒
  */
 export const useSettingsStore = create<SettingsState>((set) => ({
   hydrated: false,
-  apiBaseUrl: DEFAULT_API_URL,
   themeMode: 'system',
   viewScope: 'all',
   reminderEnabled: false,
@@ -84,8 +74,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   reminderMinute: 0,
 
   hydrateSettings: async () => {
-    const [savedUrl, savedTheme, remEnabled, remTime] = await Promise.all([
-      safeGetItem(STORAGE_KEYS.API_BASE_URL),
+    const [savedTheme, remEnabled, remTime] = await Promise.all([
       safeGetItem(STORAGE_KEYS.THEME_MODE),
       safeGetItem(STORAGE_KEYS.REMINDER_ENABLED),
       safeGetItem(STORAGE_KEYS.REMINDER_TIME),
@@ -101,18 +90,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
 
     set({
       hydrated: true,
-      apiBaseUrl: savedUrl || DEFAULT_API_URL,
       themeMode: (savedTheme as ThemeMode) || 'system',
       reminderEnabled: remEnabled === 'true',
       reminderHour: hour,
       reminderMinute: minute,
     });
-  },
-
-  setApiBaseUrl: async (url: string) => {
-    const cleaned = url.trim().replace(/\/+$/, '');
-    await safeSetItem(STORAGE_KEYS.API_BASE_URL, cleaned);
-    set({ apiBaseUrl: cleaned });
   },
 
   setThemeMode: async (mode: ThemeMode) => {

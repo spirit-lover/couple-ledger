@@ -12,7 +12,7 @@ interface TransactionCardProps {
 
 /**
  * 单笔账单流水行组件（React.memo 减少列表无效重绘）：
- * 清晰呈现收支分类、记录人归属徽标及共同/AA/私密标签
+ * 清晰呈现收支分类、记录人归属徽标及共同/私密标签
  */
 export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
   ({ item, onPress }) => {
@@ -103,7 +103,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
                 ]}
               >
                 <Text style={[styles.tagText, { color: colors.income }]}>
-                  {item.needAa ? '共同·AA' : '共同'}
+                  共同
                 </Text>
               </View>
             ) : null}

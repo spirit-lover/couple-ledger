@@ -7,7 +7,6 @@ import {
 } from './common/utils/transformers';
 import { ImportExportService } from './modules/import-export/import-export.module';
 import { RecurringService } from './modules/recurring/recurring.module';
-import { SettlementsService } from './modules/settlements/settlements.module';
 import { TransactionsService } from './modules/transactions/transactions.service';
 
 describe('Couple Ledger Backend Core Engine', () => {
@@ -104,9 +103,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         targetAccountId: null,
         relatedTransactionId: null,
         ownership: 'SHARED',
-        needAa: true,
-        payerShareAmount: 20,
-        settlementId: null,
         isPrivate: false,
         occurredAt: new Date('2026-12-05T12:00:00Z'),
         note: '双人午餐',
@@ -126,9 +122,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         targetAccountId: null,
         relatedTransactionId: null,
         ownership: 'PERSONAL',
-        needAa: false,
-        payerShareAmount: null,
-        settlementId: null,
         isPrivate: false,
         occurredAt: new Date('2026-12-06T12:00:00Z'),
         note: '对象的公开下午茶',
@@ -148,9 +141,6 @@ describe('Couple Ledger Backend Core Engine', () => {
         targetAccountId: null,
         relatedTransactionId: null,
         ownership: 'PERSONAL',
-        needAa: false,
-        payerShareAmount: null,
-        settlementId: null,
         isPrivate: true,
         occurredAt: new Date('2026-12-07T12:00:00Z'),
         note: '给对象准备的纪念日惊喜项链',
@@ -259,107 +249,7 @@ describe('Couple Ledger Backend Core Engine', () => {
     });
   });
 
-  describe('4. 共同消费 AA 垫付净差额计算与一键平账状态流转', () => {
-    it('应当支持默认均摊、自定义分摊额及部分退款折算，并在一键平账后清空待结算池', async () => {
-      const unsettledStore = [
-        // 用户 1 垫付 200 元（发生 50 元退款，净支出 150 元，默认 50:50 -> 用户 2 欠用户 1 共 75 元）
-        {
-          id: '301',
-          userId: '1',
-          coupleSpaceId: '50',
-          type: 'EXPENSE',
-          amount: 200,
-          refundedAmount: 50,
-          ownership: 'SHARED',
-          needAa: true,
-          payerShareAmount: 100,
-          isPrivate: false,
-          settlementId: null,
-          note: '火锅团购',
-          occurredAt: new Date(),
-        },
-        // 用户 2 垫付 100 元（自定义用户 2 自己承担 70 元，用户 1 承担 30 元 -> 用户 1 欠用户 2 共 30 元）
-        {
-          id: '302',
-          userId: '2',
-          coupleSpaceId: '50',
-          type: 'EXPENSE',
-          amount: 100,
-          refundedAmount: 0,
-          ownership: 'SHARED',
-          needAa: true,
-          payerShareAmount: 70,
-          isPrivate: false,
-          settlementId: null,
-          note: '电影票零食',
-          occurredAt: new Date(),
-        },
-      ];
-      const settlementHistory: any[] = [];
-
-      const coupleContext = {
-        getContext: jest.fn(async () => ({
-          user: { id: '1', nickname: '小明' },
-          coupleSpace: { id: '50', status: 'ACTIVE' },
-          partner: { id: '2', nickname: '小红' },
-        })),
-      };
-
-      const txRepo = {
-        find: jest.fn(async () =>
-          unsettledStore.filter((t) => t.settlementId === null),
-        ),
-      };
-      const settlementRepo = {
-        find: jest.fn(async () => settlementHistory),
-      };
-      const dataSource = {
-        transaction: jest.fn(async (cb: any) => {
-          const manager = {
-            create: (_E: any, payload: any) => ({ id: '8801', ...payload, createdAt: new Date() }),
-            save: async (_E: any, entity: any) => {
-              settlementHistory.push(entity);
-              return entity;
-            },
-            update: async (_E: any, _criteria: any, partial: any) => {
-              for (const bill of unsettledStore) {
-                bill.settlementId = partial.settlementId;
-              }
-            },
-          };
-          return cb(manager);
-        }),
-      };
-
-      const settlementsService = new SettlementsService(
-        dataSource as any,
-        coupleContext as any,
-        txRepo as any,
-        settlementRepo as any,
-      );
-
-      // 平账前核算：用户 2 欠用户 1 (75 - 30) = 45 元
-      const before = await settlementsService.getUnsettledSummary('1');
-      expect(before.unsettledCount).toBe(2);
-      expect(before.myPaidTotal).toBe(150);
-      expect(before.partnerPaidTotal).toBe(100);
-      expect(before.direction).toBe('PARTNER_OWES_ME');
-      expect(before.netAmount).toBe(45);
-
-      // 执行一键平账
-      const after = await settlementsService.settleAll('1', {
-        note: '月底微信转账结清',
-      });
-      expect(after.unsettledCount).toBe(0);
-      expect(after.netAmount).toBe(0);
-      expect(after.direction).toBe('BALANCED');
-      expect(after.history).toHaveLength(1);
-      expect(after.history[0].netAmount).toBe(45);
-      expect(unsettledStore.every((b) => b.settlementId === '8801')).toBe(true);
-    });
-  });
-
-  describe('5. 周期自动记账日期推算', () => {
+  describe('4. 周期自动记账日期推算', () => {
     const recurringService = new RecurringService({} as any, {} as any);
 
     it('按月周期遇到 2 月短月应当安全收敛至月末最后一天', () => {

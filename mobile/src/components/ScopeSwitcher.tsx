@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { analytics } from '../analytics';
 import { useAuthStore } from '../store/useAuthStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useAppTheme } from '../theme/theme';
@@ -8,7 +9,9 @@ import { ViewScope } from '../types/api';
 /**
  * 三视角胶囊切换器：一键在「双人合并」「我的账单」「TA 的账单」间切换全局账单与报表视角
  */
-export const ScopeSwitcher: React.FC = () => {
+export const ScopeSwitcher: React.FC<{ screen?: 'Home' | 'Stats' }> = ({
+  screen = 'Home',
+}) => {
   const colors = useAppTheme();
   const viewScope = useSettingsStore((s) => s.viewScope);
   const setViewScope = useSettingsStore((s) => s.setViewScope);
@@ -36,7 +39,15 @@ export const ScopeSwitcher: React.FC = () => {
         return (
           <Pressable
             key={tab.key}
-            onPress={() => setViewScope(tab.key)}
+            onPress={() => {
+              if (tab.key !== viewScope) {
+                setViewScope(tab.key);
+                analytics.track('view_scope_change', {
+                  scope: tab.key,
+                  screen,
+                });
+              }
+            }}
             style={[
               styles.tab,
               active ? { backgroundColor: colors.primary } : null,

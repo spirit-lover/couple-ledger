@@ -13,7 +13,7 @@ export type TransactionOwnership = 'PERSONAL' | 'SHARED';
 export type ExternalBillSource = 'WECHAT' | 'ALIPAY' | 'RECURRING';
 
 /**
- * 账单核心流水实体：涵盖收支、关联退款、个人/共同归属、AA垫付份额、惊喜私密隔离及第三方导入单号
+ * 账单核心流水实体：涵盖收支、关联退款、个人/共同归属、惊喜私密隔离及第三方导入单号
  */
 @Entity('transactions')
 @Index(['userId', 'occurredAt'])
@@ -57,23 +57,6 @@ export class TransactionEntity {
 
   @Column({ type: 'varchar', length: 16, default: 'PERSONAL' })
   ownership: TransactionOwnership;
-
-  @Column({ name: 'need_aa', type: 'boolean', default: false })
-  needAa: boolean;
-
-  @Column({
-    name: 'payer_share_amount',
-    type: 'decimal',
-    precision: 12,
-    scale: 2,
-    nullable: true,
-    transformer: decimalTransformer,
-  })
-  payerShareAmount: number | null;
-
-  @Index()
-  @Column({ name: 'settlement_id', type: 'bigint', unsigned: true, nullable: true })
-  settlementId: string | null;
 
   @Column({ name: 'is_private', type: 'boolean', default: false })
   isPrivate: boolean;

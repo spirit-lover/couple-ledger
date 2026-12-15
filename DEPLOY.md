@@ -71,15 +71,8 @@ https://<你的render服务名>.onrender.com/api/health
 }
 ```
 
-### 2. 双人手机端接入（二选一）
-- **方式 1（已安装 App，直接配置）**：
-  打开 App -> 登录页右上角点击 **「⚙️ 服务器设置」** -> 填入：
-  ```text
-  https://<你的render服务名>.onrender.com/api
-  ```
-  保存后，两人分别注册账号并通过 6 位邀请码或扫码绑定情侣空间即可。
-- **方式 2（重新打包预置公网地址）**：
-  在 GitHub 仓库 -> **Actions** -> **`Build Mobile APK & Unsigned IPA`** -> 点击 **Run workflow**，在 `api_base_url` 中填入 `https://<你的render服务名>.onrender.com/api`。
+### 2. 双人手机端接入
+- 在 `mobile/src/config/api.ts` 中将默认后端地址修改为 `https://<你的render服务名>.onrender.com/api`，或在 GitHub 仓库 -> **Actions** -> **`Build Mobile APK & Unsigned IPA`** -> 点击 **Run workflow**，在 `api_base_url` 中填入 `https://<你的render服务名>.onrender.com/api` 后重新打包安装。
 
 ---
 

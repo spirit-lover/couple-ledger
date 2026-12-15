@@ -73,55 +73,15 @@ export class TransactionsService {
   }
 
   /**
-   * 校验并计算共同消费 AA 分摊字段；若开启惊喜私密则强制关闭 AA 以防在平账面板剧透
+   * 归一化消费归属与私密可见字段
    */
-  private normalizeSharedAndAa(params: {
-    type: TransactionEntity['type'];
-    amount: number;
+  private normalizeOwnershipAndPrivacy(params: {
     ownership?: TransactionEntity['ownership'];
-    needAa?: boolean;
-    payerShareAmount?: number | null;
     isPrivate?: boolean;
-    hasCoupleSpace: boolean;
   }) {
-    const isPrivate = Boolean(params.isPrivate);
-    const ownership = params.ownership || 'PERSONAL';
-
-    if (ownership === 'SHARED' && !params.hasCoupleSpace && params.needAa) {
-      throw new BadRequestException('请先绑定伴侣后再开启共同消费 AA 分摊');
-    }
-
-    // 私密礼物账单不能进入 AA 欠款池，否则对方会在 AA 结算中心看到金额剧透
-    const needAa =
-      !isPrivate &&
-      params.type === 'EXPENSE' &&
-      ownership === 'SHARED' &&
-      params.hasCoupleSpace &&
-      Boolean(params.needAa);
-
-    let payerShareAmount: number | null = null;
-    if (needAa) {
-      const totalCents = toCents(params.amount);
-      if (
-        params.payerShareAmount !== undefined &&
-        params.payerShareAmount !== null
-      ) {
-        const shareCents = toCents(params.payerShareAmount);
-        if (shareCents < 0 || shareCents > totalCents) {
-          throw new BadRequestException('个人承担金额必须在 0 到账单总金额之间');
-        }
-        payerShareAmount = fromCents(shareCents);
-      } else {
-        // 默认按 50% : 50% 均摊计算
-        payerShareAmount = fromCents(Math.round(totalCents / 2));
-      }
-    }
-
     return {
-      ownership,
-      isPrivate,
-      needAa,
-      payerShareAmount,
+      ownership: params.ownership || 'PERSONAL',
+      isPrivate: Boolean(params.isPrivate),
     };
   }
 
@@ -146,14 +106,9 @@ export class TransactionsService {
       }
     }
 
-    const normalized = this.normalizeSharedAndAa({
-      type: dto.type,
-      amount: dto.amount,
+    const normalized = this.normalizeOwnershipAndPrivacy({
       ownership: dto.ownership,
-      needAa: dto.needAa,
-      payerShareAmount: dto.payerShareAmount,
       isPrivate: dto.isPrivate,
-      hasCoupleSpace: Boolean(coupleSpace),
     });
 
     const occurredAt = dto.occurredAt
@@ -176,9 +131,6 @@ export class TransactionsService {
             : null,
         refundedAmount: 0,
         ownership: normalized.ownership,
-        needAa: normalized.needAa,
-        payerShareAmount: normalized.payerShareAmount,
-        settlementId: null,
         isPrivate: normalized.isPrivate,
         occurredAt,
         note: dto.note?.trim() ?? '',
@@ -199,8 +151,6 @@ export class TransactionsService {
    * 编辑本人账单：自动回滚旧关联退款效应并重新应用新账单变更
    */
   async update(userId: string, txId: string, dto: UpdateTransactionDto) {
-    const { coupleSpace } = await this.coupleContext.getContext(userId);
-
     await this.dataSource.transaction(async (manager) => {
       const existing = await manager.findOne(TransactionEntity, {
         where: { id: String(txId) },
@@ -212,9 +162,6 @@ export class TransactionsService {
       if (String(existing.userId) !== String(userId)) {
         throw new ForbiddenException('仅账单记录人本人可修改该账单');
       }
-      if (existing.settlementId) {
-        throw new BadRequestException('该笔共同账单已完成 AA 平账结算，不可修改');
-      }
 
       // 1. 回滚原账单对关联退款的影响
       await this.applyRefundEffect(manager, existing, -1);
@@ -223,17 +170,9 @@ export class TransactionsService {
       const nextType = dto.type ?? existing.type;
       const nextAmount = dto.amount ?? existing.amount;
 
-      const normalized = this.normalizeSharedAndAa({
-        type: nextType,
-        amount: nextAmount,
+      const normalized = this.normalizeOwnershipAndPrivacy({
         ownership: dto.ownership ?? existing.ownership,
-        needAa: dto.needAa ?? existing.needAa,
-        payerShareAmount:
-          dto.payerShareAmount !== undefined
-            ? dto.payerShareAmount
-            : existing.payerShareAmount,
         isPrivate: dto.isPrivate ?? existing.isPrivate,
-        hasCoupleSpace: Boolean(coupleSpace),
       });
 
       existing.type = nextType;
@@ -241,8 +180,6 @@ export class TransactionsService {
       existing.categoryId =
         dto.categoryId !== undefined ? dto.categoryId : existing.categoryId;
       existing.ownership = normalized.ownership;
-      existing.needAa = normalized.needAa;
-      existing.payerShareAmount = normalized.payerShareAmount;
       existing.isPrivate = normalized.isPrivate;
 
       if (dto.occurredAt !== undefined) {
@@ -282,9 +219,6 @@ export class TransactionsService {
       if (String(existing.userId) !== String(userId)) {
         throw new ForbiddenException('仅账单记录人本人可删除该账单');
       }
-      if (existing.settlementId) {
-        throw new BadRequestException('该笔共同账单已完成 AA 平账结算，不可删除');
-      }
 
       await this.applyRefundEffect(manager, existing, -1);
       await manager.remove(TransactionEntity, existing);
@@ -304,10 +238,6 @@ export class TransactionsService {
       throw new ForbiddenException('仅账单创建人可修改私密可见状态');
     }
     tx.isPrivate = !tx.isPrivate;
-    if (tx.isPrivate) {
-      tx.needAa = false;
-      tx.payerShareAmount = null;
-    }
     await this.txRepo.save(tx);
     return this.getDetail(userId, txId);
   }
@@ -396,9 +326,6 @@ export class TransactionsService {
           ? String(tx.relatedTransactionId)
           : null,
         ownership: tx.ownership,
-        needAa: tx.needAa,
-        payerShareAmount: tx.payerShareAmount,
-        settlementId: tx.settlementId ? String(tx.settlementId) : null,
         isPrivate: tx.isPrivate,
         occurredAt: tx.occurredAt,
         note: tx.note,

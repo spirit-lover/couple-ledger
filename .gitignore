@@ -15,6 +15,7 @@ mobile/ios/build/
 
 # Environment & Secrets
 .env
+!mobile/.env
 .env.local
 .env.*.local
 *.jks

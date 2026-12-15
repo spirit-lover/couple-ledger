@@ -42,16 +42,6 @@ export class CreateTransactionDto {
 
   @IsOptional()
   @IsBoolean()
-  needAa?: boolean;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber({}, { message: '个人承担金额格式无效' })
-  @Min(0, { message: '个人承担金额不能小于 0' })
-  payerShareAmount?: number | null;
-
-  @IsOptional()
-  @IsBoolean()
   isPrivate?: boolean;
 
   @IsOptional()
@@ -86,16 +76,6 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsIn(['PERSONAL', 'SHARED'])
   ownership?: TransactionOwnership;
-
-  @IsOptional()
-  @IsBoolean()
-  needAa?: boolean;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  payerShareAmount?: number | null;
 
   @IsOptional()
   @IsBoolean()

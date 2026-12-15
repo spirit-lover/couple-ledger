@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { buildTypeOrmOptions } from './database-config';
 import { AppVersionModule } from './modules/app-version/app-version.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BudgetsModule } from './modules/budgets/budgets.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -18,7 +19,6 @@ import { CouplesModule } from './modules/couples/couples.module';
 import { ImportExportModule } from './modules/import-export/import-export.module';
 import { RecurringModule } from './modules/recurring/recurring.module';
 import { ReportsModule } from './modules/reports/reports.module';
-import { SettlementsModule } from './modules/settlements/settlements.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
 
 @Controller('health')
@@ -57,12 +57,12 @@ export class HealthController {
     CouplesModule,
     CategoriesModule,
     TransactionsModule,
-    SettlementsModule,
     BudgetsModule,
     RecurringModule,
     ReportsModule,
     ImportExportModule,
     AppVersionModule,
+    AnalyticsModule,
   ],
   controllers: [HealthController],
   providers: [

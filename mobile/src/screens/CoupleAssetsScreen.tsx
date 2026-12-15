@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
 import {
   CameraView,
   scanFromURLAsync,
@@ -25,22 +24,18 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import {
   authApi,
   couplesApi,
-  settlementsApi,
 } from '../api/services';
 import { DatePickerModal } from '../components/DatePickerModal';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useAuthStore } from '../store/useAuthStore';
 import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
-import {
-  CoupleInfoResponse,
-  SettlementSummaryResponse,
-} from '../types/api';
-import { formatMoney } from '../utils/calculator';
-import { formatLocalDateStr, formatLocalDateTime } from '../utils/date';
+import { CoupleInfoResponse } from '../types/api';
+import { formatLocalDateStr } from '../utils/date';
 
 /**
  * 归一化解析二维码或文本中的 6 位伴侣邀请码
@@ -56,12 +51,11 @@ function parseInviteCodeFromQr(raw: string): string {
 
 /**
  * 情侣空间中心页：
- * 聚焦情侣一对一绑定（支持输码、扫码与相册识码、历史账单同步）及共同消费 AA 平账中心（含待结算明细与平账历史）
+ * 聚焦情侣一对一绑定（支持输码、扫码与相册识码、历史账单同步）及空间信息管理
  */
 export const CoupleAssetsScreen: React.FC = () => {
   const colors = useAppTheme();
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<any>();
   const dataVersion = useAuthStore((s) => s.dataVersion);
   const bumpDataVersion = useAuthStore((s) => s.bumpDataVersion);
   const setUser = useAuthStore((s) => s.setUser);
@@ -77,8 +71,6 @@ export const CoupleAssetsScreen: React.FC = () => {
   );
   const [savingSpace, setSavingSpace] = useState(false);
   const [coupleInfo, setCoupleInfo] = useState<CoupleInfoResponse | null>(null);
-  const [settlement, setSettlement] =
-    useState<SettlementSummaryResponse | null>(null);
 
   // 情侣绑定与纪念日编辑状态
   const [partnerCodeInput, setPartnerCodeInput] = useState('');
@@ -96,20 +88,13 @@ export const CoupleAssetsScreen: React.FC = () => {
   const [spaceNameDraft, setSpaceNameDraft] = useState('');
   const [spaceDateDraft, setSpaceDateDraft] = useState('');
 
-  // AA 明细与历史折叠状态
-  const [showAaDetails, setShowAaDetails] = useState(false);
-
   const loadAll = useCallback(async (isPullRefresh = false) => {
     if (isPullRefresh) {
       setRefreshing(true);
     }
     try {
-      const [cp, st] = await Promise.all([
-        couplesApi.getInfo(),
-        settlementsApi.summary(),
-      ]);
+      const cp = await couplesApi.getInfo();
       setCoupleInfo(cp);
-      setSettlement(st);
     } catch {
       // 拦截器已提示
     } finally {
@@ -149,6 +134,7 @@ export const CoupleAssetsScreen: React.FC = () => {
         anniversaryDate: anniversaryInput,
         syncHistoryScope,
       });
+      analytics.track('couple_bind_success', { syncHistoryScope });
       setCoupleInfo(info);
       setPartnerCodeInput('');
       await syncUserProfile();
@@ -248,6 +234,9 @@ export const CoupleAssetsScreen: React.FC = () => {
             setActionLoadingText('正在同步历史账单...');
             try {
               const res = await couplesApi.syncHistory('ALL');
+              analytics.track('couple_sync_history', {
+                syncedCount: res.syncedCount,
+              });
               bumpDataVersion();
               showToast(
                 res.syncedCount > 0
@@ -282,39 +271,10 @@ export const CoupleAssetsScreen: React.FC = () => {
             setActionLoadingText('正在解除情侣绑定...');
             try {
               await couplesApi.unbind();
+              analytics.track('couple_unbind');
               await syncUserProfile();
               showToast('已解除情侣空间绑定', 'info');
               loadAll(false);
-            } catch {
-              // 拦截器已提示
-            } finally {
-              setActionLoadingText(null);
-            }
-          },
-        },
-      ],
-    );
-  };
-
-  /**
-   * 一键执行共同消费 AA 平账归档（明确提示不会重复生成收支流水）
-   */
-  const handleSettleAa = () => {
-    if (!settlement || settlement.unsettledCount === 0) return;
-    Alert.alert(
-      '确认一键平账归档',
-      `确认线下已结清 ${formatMoney(settlement.netAmount)} 后点击归档：\n• 将把 ${settlement.unsettledCount} 笔待结算共同账单标记为已平账并写入平账历史\n• 不会额外新增收支流水，避免“双人合并总支出”被重复计算`,
-      [
-        { text: '取消', style: 'cancel' },
-        {
-          text: '确认归档',
-          onPress: async () => {
-            setActionLoadingText('正在执行 AA 平账归档...');
-            try {
-              const next = await settlementsApi.settle();
-              setSettlement(next);
-              bumpDataVersion();
-              showToast('AA 平账已归档至历史记录！', 'success');
             } catch {
               // 拦截器已提示
             } finally {
@@ -336,6 +296,7 @@ export const CoupleAssetsScreen: React.FC = () => {
         spaceName: spaceNameDraft.trim() || undefined,
         anniversaryDate: spaceDateDraft.trim() || undefined,
       });
+      analytics.track('couple_info_update');
       setCoupleInfo(updated);
       setEditSpaceModalOpen(false);
       showToast('情侣空间信息已更新', 'success');
@@ -669,207 +630,6 @@ export const CoupleAssetsScreen: React.FC = () => {
             </>
           )}
         </View>
-
-        {/* 2. AA 垫付与一键平账中心（含待结算明细与平账历史记录） */}
-        {settlement?.isBound ? (
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.headerBetween}>
-              <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-                ⚖️ 共同消费 AA 结算中心
-              </Text>
-              <Text style={{ fontSize: 13, color: colors.textMuted }}>
-                待结算 {settlement.unsettledCount} 笔
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.aaSummaryBox,
-                { backgroundColor: colors.surfaceMuted },
-              ]}
-            >
-              <Text style={{ fontSize: 14, color: colors.textSecondary }}>
-                {settlement.direction === 'PARTNER_OWES_ME'
-                  ? `${settlement.fromUser?.nickname} 需向你结算`
-                  : settlement.direction === 'I_OWE_PARTNER'
-                    ? `你需向 ${settlement.toUser?.nickname} 结算`
-                    : '当前双方共同垫付已两清 ✨'}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 28,
-                  fontWeight: '800',
-                  color:
-                    settlement.direction === 'PARTNER_OWES_ME'
-                      ? colors.income
-                      : settlement.direction === 'I_OWE_PARTNER'
-                        ? colors.expense
-                        : colors.textPrimary,
-                  marginVertical: 6,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {formatMoney(settlement.netAmount)}
-              </Text>
-              <Text style={{ fontSize: 13, color: colors.textMuted }}>
-                我已垫付 {formatMoney(settlement.myPaidTotal)} · TA 已垫付{' '}
-                {formatMoney(settlement.partnerPaidTotal)}
-              </Text>
-            </View>
-
-            {settlement.unsettledCount > 0 ? (
-              <Pressable
-                onPress={handleSettleAa}
-                style={[
-                  styles.fullPrimaryBtn,
-                  { backgroundColor: colors.income },
-                ]}
-              >
-                <Text
-                  style={{ color: '#FFF', fontWeight: '700', fontSize: 15 }}
-                >
-                  ✅ 一键平账归档
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {/* 待结算明细与平账历史折叠开关 */}
-            {settlement.pendingBills.length > 0 ||
-            settlement.history.length > 0 ? (
-              <Pressable
-                onPress={() => setShowAaDetails((v) => !v)}
-                style={styles.expandToggle}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    color: colors.primary,
-                    fontWeight: '700',
-                  }}
-                >
-                  {showAaDetails
-                    ? '收起明细与平账历史 ▲'
-                    : `查看明细与平账历史（${settlement.pendingBills.length} 笔待结 · ${settlement.history.length} 次归档）▼`}
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {showAaDetails ? (
-              <View style={{ marginTop: 10, gap: 10 }}>
-                {settlement.pendingBills.length > 0 ? (
-                  <View>
-                    <Text
-                      style={[
-                        styles.subSectionTitle,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      待结算共同账单
-                    </Text>
-                    {settlement.pendingBills.map((bill) => (
-                      <Pressable
-                        key={bill.id}
-                        onPress={() =>
-                          navigation.navigate('TransactionDetail', {
-                            transactionId: bill.id,
-                          })
-                        }
-                        style={[
-                          styles.aaDetailRow,
-                          { backgroundColor: colors.surfaceMuted },
-                        ]}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={{
-                              fontSize: 13,
-                              fontWeight: '700',
-                              color: colors.textPrimary,
-                            }}
-                            numberOfLines={1}
-                          >
-                            {bill.payerNickname} 垫付{' '}
-                            {formatMoney(bill.effectiveAmount)}
-                            {bill.note ? ` · ${bill.note}` : ''}
-                          </Text>
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: colors.textMuted,
-                              marginTop: 2,
-                            }}
-                          >
-                            对方应分摊 {formatMoney(bill.otherOwesAmount)} ·{' '}
-                            {formatLocalDateStr(bill.occurredAt)}
-                          </Text>
-                        </View>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            color: colors.primary,
-                            fontWeight: '700',
-                          }}
-                        >
-                          详情 ›
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-
-                {settlement.history.length > 0 ? (
-                  <View>
-                    <Text
-                      style={[
-                        styles.subSectionTitle,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      近期平账归档历史
-                    </Text>
-                    {settlement.history.slice(0, 8).map((rec) => (
-                      <View
-                        key={rec.id}
-                        style={[
-                          styles.aaDetailRow,
-                          { backgroundColor: colors.surfaceMuted },
-                        ]}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={{
-                              fontSize: 13,
-                              fontWeight: '700',
-                              color: colors.textPrimary,
-                            }}
-                          >
-                            平账净额 {formatMoney(rec.netAmount)}（共{' '}
-                            {rec.transactionCount} 笔）
-                          </Text>
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: colors.textMuted,
-                              marginTop: 2,
-                            }}
-                          >
-                            {formatLocalDateTime(rec.createdAt)} · 共同总额{' '}
-                            {formatMoney(rec.totalSharedAmount)}
-                          </Text>
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        ) : null}
         </>
         )}
       </ScrollView>
@@ -1208,35 +968,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  aaSummaryBox: {
-    borderRadius: 14,
-    padding: 16,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
   fullPrimaryBtn: {
     height: 46,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  expandToggle: {
-    marginTop: 12,
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  subSectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  aaDetailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 11,
-    borderRadius: 11,
-    marginBottom: 6,
   },
   modalBackdrop: {
     flex: 1,

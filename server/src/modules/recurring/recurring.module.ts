@@ -62,10 +62,6 @@ export class CreateRecurringRuleDto {
   @IsIn(['PERSONAL', 'SHARED'])
   ownership?: TransactionOwnership;
 
-  @IsOptional()
-  @IsBoolean()
-  needAa?: boolean;
-
   @IsIn(['DAILY', 'WEEKLY', 'MONTHLY'], { message: '周期频率不支持' })
   frequency: RecurringFrequency;
 
@@ -116,10 +112,6 @@ export class UpdateRecurringRuleDto {
   @IsOptional()
   @IsIn(['PERSONAL', 'SHARED'])
   ownership?: TransactionOwnership;
-
-  @IsOptional()
-  @IsBoolean()
-  needAa?: boolean;
 
   @IsOptional()
   @IsIn(['DAILY', 'WEEKLY', 'MONTHLY'], { message: '周期频率不支持' })
@@ -214,7 +206,6 @@ export class RecurringService {
       amount: dto.amount,
       categoryId: String(dto.categoryId),
       ownership: dto.ownership || 'PERSONAL',
-      needAa: Boolean(dto.needAa),
       frequency: dto.frequency,
       dayOfWeek: dto.dayOfWeek ?? null,
       dayOfMonth: dto.dayOfMonth ?? Number(nextRunDate.slice(8, 10)),
@@ -251,9 +242,6 @@ export class RecurringService {
     }
     if (dto.ownership !== undefined) {
       rule.ownership = dto.ownership;
-    }
-    if (dto.needAa !== undefined) {
-      rule.needAa = Boolean(dto.needAa);
     }
     if (dto.frequency !== undefined) {
       rule.frequency = dto.frequency;
@@ -297,7 +285,6 @@ export class RecurringService {
       amount: rule.amount,
       categoryId: String(rule.categoryId),
       ownership: rule.ownership,
-      needAa: rule.needAa,
       note: `[周期记账] ${rule.note || rule.name}`,
       tags: ['周期入账'],
     });

@@ -1,7 +1,8 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, AppStateStatus, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { analytics } from './src/analytics';
 import { appVersionApi } from './src/api/services';
 import { ToastHost } from './src/components/ToastHost';
 import { UpdateModal } from './src/components/UpdateModal';
@@ -25,11 +26,46 @@ function AppBootstrap() {
     null,
   );
   const [updateVisible, setUpdateVisible] = useState(false);
+  const appStateRef = useRef<AppStateStatus>(
+    (AppState.currentState as AppStateStatus) || 'active',
+  );
+  const analyticsLaunchedRef = useRef(false);
 
   useEffect(() => {
     hydrateSettings();
     hydrateAuth();
   }, [hydrateSettings, hydrateAuth]);
+
+  // 水合完成后初始化埋点引擎、上报冷启动事件，并监听 App 前后台切换
+  useEffect(() => {
+    if (!authHydrated || !settingsHydrated) {
+      return;
+    }
+    if (!analyticsLaunchedRef.current) {
+      analyticsLaunchedRef.current = true;
+      const hasSession = Boolean(useAuthStore.getState().accessToken);
+      void analytics.init().then(() => {
+        analytics.track('app_launch', { hasSession });
+      });
+    }
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (prevState === 'active' && (nextState === 'background' || nextState === 'inactive')) {
+        analytics.onAppBackground();
+      } else if (
+        (prevState === 'background' || prevState === 'inactive') &&
+        nextState === 'active'
+      ) {
+        analytics.onAppForeground();
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, [authHydrated, settingsHydrated]);
 
   // 水合完成后执行一次静默版本探测；网络异常时不弹错误提示以免打扰用户启动体验
   useEffect(() => {
@@ -52,6 +88,10 @@ function AppBootstrap() {
         if (res?.hasUpdate) {
           setUpdateInfo(res);
           setUpdateVisible(true);
+          analytics.track('app_update_prompt_shown', {
+            forceUpdate: Boolean(res.forceUpdate),
+            latestVersion: res.latestVersion,
+          });
         }
       })
       .catch(() => {

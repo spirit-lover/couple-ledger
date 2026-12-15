@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import { transactionsApi } from '../api/services';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useAuthStore } from '../store/useAuthStore';
@@ -73,6 +74,10 @@ export const TransactionDetailScreen: React.FC = () => {
     setActionLoadingText('正在更新隐私状态...');
     try {
       const updated = await transactionsApi.togglePrivacy(detail.id);
+      analytics.track('transaction_toggle_privacy', {
+        isPrivate: updated.isPrivate,
+        screen: 'TransactionDetail',
+      });
       setDetail(updated);
       bumpDataVersion();
       showToast(
@@ -100,6 +105,7 @@ export const TransactionDetailScreen: React.FC = () => {
           setActionLoadingText('正在删除账单...');
           try {
             await transactionsApi.remove(detail.id);
+            analytics.track('transaction_delete', { type: detail.type });
             bumpDataVersion();
             showToast('账单已删除', 'success');
             navigation.goBack();
@@ -138,6 +144,7 @@ export const TransactionDetailScreen: React.FC = () => {
         ownership: detail.ownership,
         note: refundNote.trim() || `关联退款: ${detail.note || detail.category?.name || ''}`,
       });
+      analytics.track('transaction_refund_create', { originType: detail.type });
       setRefundModalVisible(false);
       bumpDataVersion();
       showToast('退款入账成功，已自动冲抵支出', 'success');
@@ -255,11 +262,7 @@ export const TransactionDetailScreen: React.FC = () => {
                 ]}
               >
                 {detail.ownership === 'SHARED'
-                  ? detail.needAa
-                    ? detail.payerShareAmount !== null
-                      ? `共同消费 (付款人承担 ${formatMoney(detail.payerShareAmount)})`
-                      : '情侣共同消费 (AA对半均摊)'
-                    : '情侣共同消费 (不计AA)'
+                  ? '情侣共同消费'
                   : '个人独立账单'}
               </Text>
             </View>
@@ -340,7 +343,7 @@ export const TransactionDetailScreen: React.FC = () => {
                 </Pressable>
               ) : null}
 
-              {detail.type !== 'REFUND' && !detail.settlementId ? (
+              {detail.type !== 'REFUND' ? (
                 <Pressable
                   onPress={() =>
                     navigation.navigate('RecordModal', {
@@ -364,25 +367,23 @@ export const TransactionDetailScreen: React.FC = () => {
                 </Pressable>
               ) : null}
 
-              {!detail.settlementId ? (
-                <Pressable
-                  onPress={handleDelete}
-                  style={[
-                    styles.actionBtn,
-                    { backgroundColor: colors.expenseSoft },
-                  ]}
+              <Pressable
+                onPress={handleDelete}
+                style={[
+                  styles.actionBtn,
+                  { backgroundColor: colors.expenseSoft },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: colors.expense,
+                    fontWeight: '700',
+                    fontSize: 12,
+                  }}
                 >
-                  <Text
-                    style={{
-                      color: colors.expense,
-                      fontWeight: '700',
-                      fontSize: 12,
-                    }}
-                  >
-                    🗑️ 删除
-                  </Text>
-                </Pressable>
-              ) : null}
+                  🗑️ 删除
+                </Text>
+              </Pressable>
             </View>
           ) : null}
         </View>

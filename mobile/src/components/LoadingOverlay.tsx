@@ -15,7 +15,7 @@ interface LoadingOverlayProps {
 
 /**
  * 轻量全屏半透明操作遮罩 Loading 组件：
- * 用于删除、平账、绑定/解绑、CSV 导入导出、检查更新等关键写操作，提供明确进度反馈并防止连点误触
+ * 用于删除、绑定/解绑、CSV 导入导出、检查更新等关键写操作，提供明确进度反馈并防止连点误触
  */
 export const LoadingOverlay: React.FC<LoadingOverlayProps> = ({
   visible,

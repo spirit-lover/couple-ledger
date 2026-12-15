@@ -8,7 +8,6 @@ import {
   RecurringRuleItem,
   ReportAnalyticsResponse,
   ReportPeriod,
-  SettlementSummaryResponse,
   TransactionItem,
   TransactionOwnership,
   TransactionType,
@@ -121,8 +120,6 @@ export const transactionsApi = {
     categoryId?: string | null;
     relatedTransactionId?: string | null;
     ownership?: TransactionOwnership;
-    needAa?: boolean;
-    payerShareAmount?: number | null;
     isPrivate?: boolean;
     occurredAt?: string;
     note?: string;
@@ -141,18 +138,6 @@ export const transactionsApi = {
     httpClient.delete<any, { deleted: boolean; id: string }>(
       `/transactions/${id}`,
     ),
-};
-
-/**
- * AA 共同消费垫付结算接口集合
- */
-export const settlementsApi = {
-  summary: () =>
-    httpClient.get<any, SettlementSummaryResponse>('/settlements/summary'),
-  settle: (note?: string) =>
-    httpClient.post<any, SettlementSummaryResponse>('/settlements/settle', {
-      note,
-    }),
 };
 
 /**
@@ -182,7 +167,6 @@ export const recurringApi = {
     amount: number;
     categoryId: string;
     ownership?: TransactionOwnership;
-    needAa?: boolean;
     frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
     nextRunDate?: string;
     note?: string;
@@ -195,7 +179,6 @@ export const recurringApi = {
       amount: number;
       categoryId: string;
       ownership: TransactionOwnership;
-      needAa: boolean;
       frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
       note: string;
     }>,

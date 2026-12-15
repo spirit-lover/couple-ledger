@@ -1,6 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { API_BASE_URL } from '../config/api';
 import { useAuthStore } from '../store/useAuthStore';
-import { useSettingsStore } from '../store/useSettingsStore';
 import { showToast } from '../store/useToastStore';
 
 interface ApiEnvelope<T = unknown> {
@@ -11,12 +11,13 @@ interface ApiEnvelope<T = unknown> {
 
 /**
  * 统一 HTTP 请求客户端：
- * 1. 动态注入用户在设置中配置的 API BaseURL 与 Bearer Token；
+ * 1. 使用项目固定的 API BaseURL 并动态注入 Bearer Token；
  * 2. 公共请求层并发写操作防重（防止短时间连点发出完全相同的非幂等写请求）；
  * 3. 遇到 401 自动尝试 RefreshToken 无感续期，失效则清理会话返回登录页；
  * 4. 统一解包后端 data 并对失败请求执行单次 Toast 提示，页面层无需重复弹窗。
  */
 export const httpClient = axios.create({
+  baseURL: API_BASE_URL,
   timeout: 50000,
 });
 
@@ -49,9 +50,8 @@ function releaseWriteDedupKey(config?: InternalAxiosRequestConfig) {
 }
 
 httpClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const baseURL = useSettingsStore.getState().apiBaseUrl;
   const token = useAuthStore.getState().accessToken;
-  config.baseURL = baseURL;
+  config.baseURL = API_BASE_URL;
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -86,10 +86,9 @@ async function tryRefreshAccessToken(): Promise<string | null> {
   if (!currentRefresh) {
     return null;
   }
-  const baseURL = useSettingsStore.getState().apiBaseUrl;
   refreshPromise = axios
     .post<ApiEnvelope<{ accessToken: string; refreshToken: string }>>(
-      `${baseURL}/auth/refresh`,
+      `${API_BASE_URL}/auth/refresh`,
       { refreshToken: currentRefresh },
       { timeout: 10000 },
     )
@@ -156,7 +155,7 @@ httpClient.interceptors.response.use(
       (error.code === 'ECONNABORTED'
         ? '网络请求超时，请检查服务器连接'
         : error.message?.includes('Network Error')
-          ? '无法连接到后端服务器，请核对服务器地址配置'
+          ? '无法连接到后端服务器，请检查网络连接'
           : '请求处理失败，请稍后重试');
 
     // 启动静默检查版本等后台探测请求可显式关闭全局错误弹窗，避免打扰用户
@@ -175,7 +174,6 @@ export function resolveUploadUrl(relativeOrFullUrl: string): string {
   if (/^https?:\/\//i.test(relativeOrFullUrl)) {
     return relativeOrFullUrl;
   }
-  const apiBase = useSettingsStore.getState().apiBaseUrl;
-  const serverOrigin = apiBase.replace(/\/api\/?$/, '');
+  const serverOrigin = API_BASE_URL.replace(/\/api\/?$/, '');
   return `${serverOrigin}${relativeOrFullUrl.startsWith('/') ? '' : '/'}${relativeOrFullUrl}`;
 }

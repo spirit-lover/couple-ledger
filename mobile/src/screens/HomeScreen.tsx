@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import { budgetsApi, categoriesApi, transactionsApi } from '../api/services';
 import { CalendarGrid } from '../components/CalendarGrid';
 import { ScopeSwitcher } from '../components/ScopeSwitcher';
@@ -255,8 +256,12 @@ export const HomeScreen: React.FC = () => {
 
               <Pressable
                 onPress={() => {
+                  const nextMode = displayMode === 'list' ? 'calendar' : 'list';
                   setSelectedDate(null);
-                  setDisplayMode((m) => (m === 'list' ? 'calendar' : 'list'));
+                  setDisplayMode(nextMode);
+                  analytics.track('home_view_mode_change', {
+                    viewMode: nextMode,
+                  });
                 }}
                 style={[
                   styles.modeBtn,
@@ -274,7 +279,7 @@ export const HomeScreen: React.FC = () => {
 
             {/* 三视角切换器 */}
             <View style={styles.scopeBox}>
-              <ScopeSwitcher />
+              <ScopeSwitcher screen="Home" />
             </View>
 
             {/* 月度核心收支汇总面板 */}

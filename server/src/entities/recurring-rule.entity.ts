@@ -43,9 +43,6 @@ export class RecurringRuleEntity {
   @Column({ type: 'varchar', length: 16, default: 'PERSONAL' })
   ownership: TransactionOwnership;
 
-  @Column({ name: 'need_aa', type: 'boolean', default: false })
-  needAa: boolean;
-
   @Column({ type: 'varchar', length: 16, default: 'MONTHLY' })
   frequency: RecurringFrequency;
 

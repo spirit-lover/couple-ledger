@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { analytics } from '../analytics';
 import { reportsApi } from '../api/services';
 import { ScopeSwitcher } from '../components/ScopeSwitcher';
 import { CategoryDonutChart, TrendBarChart } from '../components/SvgCharts';
@@ -131,7 +132,12 @@ export const StatsScreen: React.FC = () => {
             return (
               <Pressable
                 key={p.key}
-                onPress={() => setPeriod(p.key)}
+                onPress={() => {
+                  if (p.key !== period) {
+                    setPeriod(p.key);
+                    analytics.track('stats_period_change', { period: p.key });
+                  }
+                }}
                 style={[
                   styles.periodItem,
                   active ? { backgroundColor: colors.surface } : null,
@@ -187,7 +193,7 @@ export const StatsScreen: React.FC = () => {
         ) : null}
 
         <View style={{ marginBottom: 12 }}>
-          <ScopeSwitcher />
+          <ScopeSwitcher screen="Stats" />
         </View>
 
         {loading && !report ? (
