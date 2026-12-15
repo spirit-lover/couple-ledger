@@ -19,7 +19,11 @@ import { showToast } from '../store/useToastStore';
 import { useAppTheme } from '../theme/theme';
 import { TransactionItem } from '../types/api';
 import { formatMoney } from '../utils/calculator';
-import { formatLocalDateTime } from '../utils/date';
+import {
+  formatLocalDateStr,
+  formatLocalDateTime,
+  isBackdatedTransaction,
+} from '../utils/date';
 
 /**
  * 账单详情与关联退款页面：
@@ -155,6 +159,10 @@ export const TransactionDetailScreen: React.FC = () => {
     );
   }
 
+  const isBackdated = isBackdatedTransaction(
+    detail.occurredAt,
+    detail.createdAt,
+  );
   const maxRefundable = Math.max(
     0,
     Number((detail.amount - (detail.refundedAmount || 0)).toFixed(2)),
@@ -257,12 +265,24 @@ export const TransactionDetailScreen: React.FC = () => {
             </View>
             <View style={styles.metaLine}>
               <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
-                发生时间
+                {isBackdated ? '账单日期' : '发生时间'}
               </Text>
               <Text style={[styles.metaValue, { color: colors.textPrimary }]}>
-                {formatLocalDateTime(detail.occurredAt)}
+                {isBackdated
+                  ? formatLocalDateStr(detail.occurredAt)
+                  : formatLocalDateTime(detail.occurredAt)}
               </Text>
             </View>
+            {isBackdated && detail.createdAt ? (
+              <View style={styles.metaLine}>
+                <Text style={[styles.metaLabel, { color: colors.textMuted }]}>
+                  记账时间
+                </Text>
+                <Text style={[styles.metaValue, { color: colors.textPrimary }]}>
+                  {formatLocalDateTime(detail.createdAt)}
+                </Text>
+              </View>
+            ) : null}
             {detail.note ? (
               <View style={styles.metaLine}>
                 <Text style={[styles.metaLabel, { color: colors.textMuted }]}>

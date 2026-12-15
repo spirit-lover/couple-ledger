@@ -204,10 +204,12 @@ export const RecordModalScreen: React.FC = () => {
       return;
     }
 
-    // 统一生成带 Z 后缀的标准 UTC ISO 时间戳；编辑账单时保留原有时分秒避免意外改写发生时刻
+    // 统一生成带 Z 后缀的标准 UTC ISO 时间戳：
+    // - 编辑账单时保留原有时分秒，避免意外改写发生时刻；
+    // - 新增记账时今天取当前本地时分秒，跨天补记固定为本地 12:00:00 避免将今天的记账时分拼到历史日期
     const referenceTime = editingTx?.occurredAt
       ? new Date(editingTx.occurredAt)
-      : new Date();
+      : undefined;
     const occurredAtIso = buildLocalDateTimeIso(occurredDate, referenceTime);
 
     const effectiveNeedAa =

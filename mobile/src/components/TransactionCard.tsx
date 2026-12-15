@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../theme/theme';
 import { TransactionItem } from '../types/api';
 import { formatMoney } from '../utils/calculator';
-import { formatLocalTime } from '../utils/date';
+import { formatTransactionTimeLabel } from '../utils/date';
 
 interface TransactionCardProps {
   item: TransactionItem;
@@ -37,7 +37,7 @@ export const TransactionCard: React.FC<TransactionCardProps> = React.memo(
           ? '+'
           : '';
 
-    const timeStr = formatLocalTime(item.occurredAt);
+    const timeStr = formatTransactionTimeLabel(item.occurredAt, item.createdAt);
 
     return (
       <Pressable
